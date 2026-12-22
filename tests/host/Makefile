@@ -5,6 +5,8 @@
 #   make -C tests/host          build and run every test, every power-cut point (standard and full tiers): RESULT: PASSED or FAILED
 #   make -C tests/host fast     the same with the power cuts sampled (test.hpp): the fast tier, under a minute
 #   make -C tests/host run ARGS='Xenium'   only the tests whose names contain an argument
+#   The memory-unit test (test_memory_units.cpp) builds XODK's memory-unit transport and FATX reader from the XODK checkout
+#   XODK_SRC names (default: the workspace's, beside omos/), at the commit OMOS pins (README.md, THIRD_PARTY_NOTICES.md).
 # Objects build in parallel (make -j is set below); each depends on every header, so a header change rebuilds them all.
 CXX      ?= clang++
 LLVM_CXX := $(firstword $(wildcard /usr/lib/llvm-21/bin/clang++) $(CXX))
@@ -18,17 +20,22 @@ HEADERS  := $(wildcard *.hpp) $(OMOS_HEADERS)
 # One object per source, named after its path so src/x/y.cpp and test_y.cpp cannot collide.
 OBJECTS  := $(patsubst %.cpp,$(BUILD)/obj/%.o,$(subst ../../,,$(SOURCES)))
 ARGS     ?=
+XODK_SRC ?= $(abspath ../../../xodk)
+XODK_MU  := $(XODK_SRC)/src/console/memory_units
+MU_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -fsanitize=address,undefined -Ifake_xodk -I$(XODK_SRC)/src -I$(BUILD)/xodk_include
+MU_OBJECTS := $(BUILD)/obj/mu/test_memory_units.o $(BUILD)/obj/mu/memory_units.o $(BUILD)/obj/mu/fatx_volume.o
 
 .PHONY: run fast checks
-run: $(BUILD)/omos_host_tests
+run: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests
 	$(BUILD)/omos_host_tests $(ARGS)
 	$(MAKE) --no-print-directory checks
 
-fast: $(BUILD)/omos_host_tests
+fast: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests
 	$(BUILD)/omos_host_tests --sampled $(ARGS)
 	$(MAKE) --no-print-directory checks
 
-checks: $(BUILD)/omos_host_tests
+checks: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests
+	timeout 60 $(BUILD)/omos_mu_tests
 	python3 -I check_settings_format.py $(BUILD)/omos_host_tests
 	python3 -I check_manifest_regions.py $(BUILD)/omos_host_tests
 	python3 -I check_fatx_names.py
@@ -44,3 +51,20 @@ $(BUILD)/obj/src/%.o: ../../src/%.cpp $(HEADERS)
 $(BUILD)/omos_host_tests: $(OBJECTS)
 	$(LLVM_CXX) $(CXXFLAGS) $(OBJECTS) -o $@
 
+# XODK's public headers where the SDK puts them (<xodk/console/memory_units.hpp>, <xodk/console/storage.hpp>).
+$(BUILD)/xodk_include.stamp:
+	@test -f $(XODK_MU)/memory_units.cpp || { echo "tests/host: no XODK checkout at XODK_SRC=$(XODK_SRC); clone ChrisGPlugs/xodk at OMOS's pin there, or pass XODK_SRC=..."; exit 1; }
+	@mkdir -p $(BUILD)/xodk_include/xodk/console
+	ln -sf $(XODK_MU)/memory_units.hpp $(XODK_SRC)/src/console/storage/storage.hpp $(BUILD)/xodk_include/xodk/console/
+	touch $@
+
+$(BUILD)/obj/mu/test_memory_units.o: test_memory_units.cpp test.hpp $(wildcard fake_xodk/*.h fake_xodk/*/*.h fake_xodk/*/*/*.h) $(BUILD)/xodk_include.stamp
+	@mkdir -p $(dir $@)
+	$(LLVM_CXX) $(MU_FLAGS) -Werror -c $< -o $@
+
+$(BUILD)/obj/mu/%.o: $(BUILD)/xodk_include.stamp
+	@mkdir -p $(dir $@)
+	$(LLVM_CXX) $(MU_FLAGS) -Wno-missing-field-initializers -c $(XODK_MU)/$*.cpp -o $@
+
+$(BUILD)/omos_mu_tests: $(MU_OBJECTS)
+	$(LLVM_CXX) $(MU_FLAGS) $(MU_OBJECTS) -o $@
