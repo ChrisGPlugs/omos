@@ -182,7 +182,7 @@ a power-off (on hardware, if it de-powers the Xenium's CPLD: to be checked) or t
 
 OMOS also runs on an **Aladdin XT with 1 MB of flash on its stock CPLD** (Team Resurgent's Aladdin-Lattice, build
 `1MB_LPCmod_OSSupport`). The CPLD is never changed, so PrometheOS and XBlast keep working on the same chip. Install with any tool
-that writes a raw full-chip image (PrometheOS Tools): that writes the user bank and the settings too.
+that writes a raw full-chip image (PrometheOS/Xenium Tools): that writes the user bank and the settings too.
 
 | Flash | Register 0xF70F | Contents |
 |---|---|---|
@@ -219,8 +219,7 @@ their SHA-256s and commits. A number is never built twice. Development builds co
 
 ## The flash tool: installing and updating OMOS from the console
 
-`apps/flash_tool/` builds `omos_flash_vX.Y.Z.xbe` (XODK UI), which installs or updates OMOS on the chip from any dashboard, without
-PrometheOS Tools: it identifies the chip, checks an image against its `.sha256` and manifest, writes only the sectors of
+`apps/flash_tool/` builds `omos_flash_vX.Y.Z.xbe` (XODK UI), which installs or updates OMOS on the chip from any dashboard: it identifies the chip, checks an image against its `.sha256` and manifest, writes only the sectors of
 OMOS's own regions that differ, reads them back and restarts into OMOS. Its screen is laid out as the manager's, in the tool's own
 colours: the chip and the console on the left, and INSTALL (its steps and the image list), CHIP and ABOUT tabs (LT and RT). When OMOS's
 settings hold an EEPROM backup it asks, CANCEL first: keep it (writing OMOS never touches the settings), or remove it after the write; a
