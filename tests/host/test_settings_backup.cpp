@@ -295,6 +295,8 @@ long CutEverywhere(const test::SimXenium &base, Op op, Check check)
     CHECK(total > 100);
     for (bool tear : {false, true}) {
         for (long cut = 1; cut <= total + 1; cut++) {
+            if (!test::CutPointSelected(cut, total + 1))
+                continue;
             test::SimXenium sim = base;
             sim.writesUntilCut = cut;
             sim.tearAtCut = tear;

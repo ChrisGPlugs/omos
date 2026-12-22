@@ -11,6 +11,7 @@
 
 #include "../../src/chip/chip.hpp"
 #include "../../src/xenium/xenium.hpp"
+#include "helpers.hpp"
 #include "sim_xenium.hpp"
 #include "test.hpp"
 
@@ -627,3 +628,142 @@ TEST(XeniumIdentifyReportsWhatItSaw)
 }
 
 }  // namespace
+
+// --- The driver's API on the default profile: the guard's exact bounds, erase/program/verify results, reads across the
+// bank windows (moved from test_main.cpp, 2026-12-22)
+
+using omos::test::AnyOperationIn;
+
+TEST(DetectsTheXeniumAndReadsItsStatus)
+{
+    test::SimXenium sim;
+    xenium::Driver d(sim);
+    CHECK(d.Detect());
+    xenium::Status s = d.ReadStatus();
+    CHECK(s.bank == 1 && !s.recoverySwitch);
+    sim.recoverySwitchOn = true;
+    CHECK(d.ReadStatus().recoverySwitch);
+    d.SetLed(xenium::Led::BLUE);
+    CHECK(sim.led == 4);
+}
+
+TEST(TakesTheSectorLayoutFromCfiTopBootReversed)
+{
+    test::SimXenium sim;
+    xenium::Driver d(sim);
+    xenium::Geometry g;
+    CHECK(d.QueryChip(&g) == Result::OK);
+    CHECK(g.manufacturer == 0x01 && g.device == 0xC4);
+    CHECK(g.size == 0x200000 && g.topBoot);
+    CHECK(g.sectorCount == 35);
+    CHECK(g.sectors[0].start == 0 && g.sectors[0].size == 0x10000);
+    CHECK(g.sectors[30].start == 0x1E0000 && g.sectors[30].size == 0x10000);
+    CHECK(g.sectors[31].start == 0x1F0000 && g.sectors[31].size == 0x8000);
+    CHECK(g.sectors[32].start == 0x1F8000 && g.sectors[32].size == 0x2000);
+    CHECK(g.sectors[33].start == 0x1FA000 && g.sectors[33].size == 0x2000);
+    CHECK(g.sectors[34].start == 0x1FC000 && g.sectors[34].size == 0x4000);
+    CHECK(sim.bank == 1);  // put back
+}
+
+TEST(GuardAllowsOnlyUserFlashAndTheSettingsSectors)
+{
+    CHECK(xenium::IsWriteAllowed(0, 0x100000));
+    CHECK(xenium::IsWriteAllowed(0xFFFFF, 1));
+    CHECK(!xenium::IsWriteAllowed(0xFFFFF, 2));
+    CHECK(!xenium::IsWriteAllowed(0x100000, 1));
+    CHECK(!xenium::IsWriteAllowed(0x180000, 0x40000));
+    CHECK(!xenium::IsWriteAllowed(0x1C0000, 1));
+    CHECK(!xenium::IsWriteAllowed(0x1F0000, 0x8000));
+    CHECK(xenium::IsWriteAllowed(0x1F8000, 0x2000));
+    CHECK(xenium::IsWriteAllowed(0x1FA000, 0x2000));
+    CHECK(xenium::IsWriteAllowed(0x1FA000 + 0x1FFF, 1));
+    CHECK(xenium::IsWriteAllowed(0x1F8000, 0x4000));   // slot A: both its sectors (the driver still erases them one by one)
+    CHECK(xenium::IsWriteAllowed(0x1FC000, 0x4000));   // slot B
+    CHECK(!xenium::IsWriteAllowed(0x1F7FFF, 2));
+    CHECK(!xenium::IsWriteAllowed(0x1FBFFF, 2));       // across slots A and B
+    CHECK(!xenium::IsWriteAllowed(0x1F8000, 0x8000));  // both slots at once
+    CHECK(xenium::IsWriteAllowed(0x1FFFFF, 1));
+    CHECK(!xenium::IsWriteAllowed(0x200000, 1));
+    CHECK(!xenium::IsWriteAllowed(0, 0));
+    CHECK(!xenium::IsWriteAllowed(0x10, 0xFFFFFFFF));  // wraps
+    // Every byte of the protected part, alone, outside the settings sectors.
+    int allowed = 0;
+    for (uint32_t a = xenium::PROTECTED_START; a < xenium::PROTECTED_END; a++)
+        allowed += xenium::IsWriteAllowed(a, 1) ? 1 : 0;
+    CHECK(allowed == 2 * static_cast<int>(xenium::SETTINGS_SLOT_SIZE));
+}
+
+TEST(GuardHoldsAgainstEveryProtectedEraseAndProgram)
+{
+    test::SimXenium sim;
+    for (uint32_t i = xenium::PROTECTED_START; i < xenium::PROTECTED_END; i++)
+        sim.flash[i] = static_cast<uint8_t>(i * 7);
+    auto before = sim.flash;
+    xenium::Driver d(sim);
+    xenium::Geometry g;
+    CHECK(d.QueryChip(&g) == Result::OK);
+    int refused = 0;
+    for (int i = 0; i < g.sectorCount; i++) {
+        const auto &s = g.sectors[static_cast<size_t>(i)];
+        if (s.start < xenium::PROTECTED_START || s.start >= xenium::SETTINGS_SLOT_A)  // the settings slots: 0x1F8000 up
+            continue;
+        CHECK(d.EraseSector(s.start) == Result::PROTECTED);
+        CHECK(d.EraseSector(s.start + s.size - 1) == Result::PROTECTED);
+        CHECK(d.EraseRange(s.start, s.size) == Result::PROTECTED);
+        refused++;
+    }
+    CHECK(refused == 16);  // 15 sectors of 64 KiB (0x100000-0x1EFFFF) and the 32 KiB one at 0x1F0000
+    uint8_t zeros[64] = {};
+    for (uint32_t a = xenium::PROTECTED_START; a < xenium::PROTECTED_END; a += 0x1000) {
+        if (a >= xenium::SETTINGS_SLOT_A)
+            continue;
+        CHECK(d.Program(a, zeros, sizeof(zeros)) == Result::PROTECTED);
+    }
+    // A range that starts in user flash and runs into the manager: refused before anything is erased.
+    CHECK(d.EraseRange(0xF0000, 0x20000) == Result::PROTECTED);
+    CHECK(d.Program(0xFFFE0, zeros, sizeof(zeros)) == Result::PROTECTED);  // its last 32 bytes are the manager's
+    CHECK(sim.operations.empty());
+    CHECK(std::memcmp(before.data(), sim.flash.data(), sim.flash.size()) == 0);
+    CHECK(!AnyOperationIn(sim, xenium::PROTECTED_START, xenium::PROTECTED_END));
+    CHECK(sim.bank == 1);
+}
+
+TEST(ErasesProgramsAndVerifiesAUserBank)
+{
+    test::SimXenium sim;
+    xenium::Driver d(sim);
+    std::vector<uint8_t> image(0x40000);
+    for (size_t i = 0; i < image.size(); i++)
+        image[i] = static_cast<uint8_t>(i ^ (i >> 8));
+    const xenium::Slot *slot4 = xenium::FindSlot(4);
+    std::memset(sim.flash.data() + slot4->offset, 0x00, slot4->size);  // used: must be erased first
+    CHECK(d.Program(slot4->offset, image.data(), 16) == Result::NOT_ERASED);
+    CHECK(d.EraseRange(slot4->offset, slot4->size) == Result::OK);
+    bool erased = false;
+    CHECK(d.IsErased(slot4->offset, slot4->size, &erased) == Result::OK && erased);
+    CHECK(d.Program(slot4->offset, image.data(), static_cast<uint32_t>(image.size())) == Result::OK);
+    CHECK(d.Verify(slot4->offset, image.data(), static_cast<uint32_t>(image.size())) == Result::OK);
+    image[1234] ^= 1;
+    uint32_t at = 0;
+    CHECK(d.Verify(slot4->offset, image.data(), static_cast<uint32_t>(image.size()), &at) == Result::MISMATCH);
+    CHECK(at == slot4->offset + 1234);
+    CHECK(d.EraseRange(slot4->offset + 0x100, 0x10000) == Result::OUT_OF_RANGE);  // not whole sectors
+    CHECK(!AnyOperationIn(sim, 0, slot4->offset) && !AnyOperationIn(sim, slot4->offset + slot4->size, xenium::FLASH_SIZE));
+    CHECK(sim.bank == 1);
+}
+
+TEST(ReadsAcrossBankWindows)
+{
+    test::SimXenium sim;
+    for (uint32_t i = 0; i < xenium::FLASH_SIZE; i++)
+        sim.flash[i] = static_cast<uint8_t>((i * 31) >> 3);
+    xenium::Driver d(sim);
+    std::vector<uint8_t> out(0x20);
+    for (uint32_t a : {0xFFFF0u, 0x17FFF0u, 0x1BFFF0u, 0x1FFFE0u}) {
+        CHECK(d.Read(a, out.data(), 0x20) == Result::OK);
+        CHECK(std::memcmp(out.data(), sim.flash.data() + a, 0x20) == 0);
+    }
+    CHECK(d.Read(0x1FFFF0, out.data(), 0x20) == Result::OUT_OF_RANGE);
+    CHECK(d.SelectBank(7) == Result::OK);
+    CHECK(d.Read(0, out.data(), 4) == Result::OK && sim.bank == 7);
+}

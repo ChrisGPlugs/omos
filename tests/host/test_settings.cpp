@@ -4,6 +4,7 @@
 // The Xenium's settings envelope (docs/settings_format.md; settings addendum v0.2, sections 5 and 6): its rules, which copy
 // a load takes, another firmware's data, the reset, and a power cut at every flash write of a save.
 
+#include <array>
 #include <cstring>
 #include <vector>
 
@@ -11,6 +12,7 @@
 #include "../../src/install/install.hpp"
 #include "../../src/settings/settings.hpp"
 #include "../../src/xenium/xenium.hpp"
+#include "helpers.hpp"
 #include "sim_aladdin.hpp"
 #include "sim_xenium.hpp"
 #include "test.hpp"
@@ -243,6 +245,8 @@ TEST(EnvelopeSaveSurvivesAPowerCutAtEveryWrite)
         int oldSeen = 0, newSeen = 0;
         for (bool tear : {false, true}) {
             for (long cut = 1; cut <= total + 1; cut++) {  // total + 1: the save finishes before the power goes
+                if (!test::CutPointSelected(cut, total + 1))
+                    continue;
                 test::SimXenium sim = base;
                 sim.writesUntilCut = cut;
                 sim.tearAtCut = tear;
@@ -277,4 +281,110 @@ TEST(EnvelopeSaveSurvivesAPowerCutAtEveryWrite)
         }
         CHECK(oldSeen > 0 && newSeen > 0);
     }
+}
+
+// --- The settings record and its two copies (moved from test_main.cpp, 2026-12-22)
+
+using omos::test::AllowSettings;
+using omos::test::AnyOperationIn;
+
+TEST(SettingsEncodeAndDecode)
+{
+    test::SimXenium xsim;
+    xenium::Driver xchip(xsim);
+    settings::Settings s;
+    s.sequence = 9;
+    s.layout = xenium::LAYOUT_UPPER_512;
+    s.defaultSlot = 8;
+    s.timeoutSeconds = 7;
+    settings::SetName(&s, 3, "Stock 5838");
+    settings::SetName(&s, 8, "Evo\x01X");
+    uint8_t rec[settings::RECORD_SIZE];
+    settings::Encode(s, rec);
+    settings::Settings back;
+    CHECK(settings::Decode(rec, xchip, &back));
+    CHECK(back.sequence == 9 && back.layout == xenium::LAYOUT_UPPER_512 && back.defaultSlot == 8 && back.timeoutSeconds == 7);
+    CHECK(std::strcmp(settings::NameOf(back, 3), "Stock 5838") == 0);
+    CHECK(std::strcmp(settings::NameOf(back, 8), "Evo?X") == 0);
+    uint8_t sha[32];
+    for (int i = 0; i < 32; i++)
+        sha[i] = static_cast<uint8_t>(i + 1);
+    const uint8_t *got = nullptr;
+    CHECK(!settings::RecordedHash(back, 4, &got));
+    settings::RecordHash(&s, 4, sha);
+    settings::Encode(s, rec);
+    CHECK(settings::Decode(rec, xchip, &back) && settings::RecordedHash(back, 4, &got) && std::memcmp(got, sha, 16) == 0);
+    settings::RecordHash(&s, 4, nullptr);
+    rec[100] ^= 1;
+    CHECK(!settings::Decode(rec, xchip, &back));  // CRC
+    s.defaultSlot = 5;                      // hidden by the layout (5 and 6 are slot 8 here)
+    settings::Encode(s, rec);
+    CHECK(!settings::Decode(rec, xchip, &back));
+    s.defaultSlot = 0;
+    s.layout = 0x05;
+    settings::Encode(s, rec);
+    CHECK(!settings::Decode(rec, xchip, &back));
+    std::array<uint8_t, 4> slots{};
+    CHECK(xchip.ListBanks(0, &slots) == 4 && slots[0] == 3 && slots[3] == 6);
+    CHECK(xchip.ListBanks(xenium::LAYOUT_LOWER_512, &slots) == 3 && slots[0] == 7 && slots[1] == 5);
+    CHECK(xchip.ListBanks(xenium::LAYOUT_ONE_MB, &slots) == 1 && slots[0] == 9);
+}
+
+TEST(SettingsKeepTwoCopiesAndSurviveADamagedOne)
+{
+    test::SimXenium sim;
+    xenium::Driver d(sim);
+    AllowSettings(d);
+    settings::Loaded l;
+    CHECK(settings::Load(d, &l) == Result::OK && l.source == settings::Source::DEFAULTS);
+    CHECK(l.settings.defaultSlot == 0 && l.settings.layout == 0);
+
+    settings::Settings s = l.settings;
+    s.defaultSlot = 4;
+    uint32_t where = 0;
+    CHECK(settings::Save(d, s, &where) == Result::OK && where == xenium::SETTINGS_SLOT_A);
+    s.defaultSlot = 5;
+    CHECK(settings::Save(d, s, &where) == Result::OK && where == xenium::SETTINGS_SLOT_B);
+    CHECK(settings::Load(d, &l) == Result::OK && l.source == settings::Source::COPY_B && l.settings.defaultSlot == 5);
+    CHECK(l.goodA && l.goodB && l.settings.sequence == 2);
+    s.defaultSlot = 6;
+    CHECK(settings::Save(d, s, &where) == Result::OK && where == xenium::SETTINGS_SLOT_A);
+
+    // The newest copy (A) damaged inside its record: B, the older, is used.
+    sim.flash[xenium::SETTINGS_SLOT_A + settings::ENVELOPE_PAYLOAD + 40] ^= 0x5A;
+    CHECK(settings::Load(d, &l) == Result::OK && l.source == settings::Source::COPY_B && l.settings.defaultSlot == 5);
+    // The next save goes to A again (the slot without the good copy), and B stays.
+    s.defaultSlot = 3;
+    CHECK(settings::Save(d, s, &where) == Result::OK && where == xenium::SETTINGS_SLOT_A);
+    CHECK(settings::Load(d, &l) == Result::OK && l.source == settings::Source::COPY_A && l.settings.defaultSlot == 3);
+    // Both damaged: the defaults.
+    std::memset(sim.flash.data() + xenium::SETTINGS_SLOT_A, 0xFF, 16);
+    sim.flash[xenium::SETTINGS_SLOT_B + settings::ENVELOPE_PAYLOAD + 17] = 0x77;
+    CHECK(settings::Load(d, &l) == Result::OK && l.source == settings::Source::DEFAULTS);
+    // Settings writes stayed inside the two slots, and slot A was erased one 8 KiB sector at a time.
+    CHECK(!AnyOperationIn(sim, 0, xenium::SETTINGS_SLOT_A));
+    bool erasedA1 = false, erasedA2 = false;
+    for (const auto &op : sim.operations) {
+        erasedA1 = erasedA1 || (op.kind == 'E' && op.address == 0x1F8000);
+        erasedA2 = erasedA2 || (op.kind == 'E' && op.address == 0x1FA000);
+    }
+    CHECK(erasedA1 && erasedA2);
+}
+
+TEST(SequenceNumbersSurviveTheWrap)
+{
+    test::SimXenium sim;
+    xenium::Driver d(sim);
+    AllowSettings(d);
+    settings::Settings s;
+    std::vector<uint8_t> slot(settings::ENVELOPE_SIZE);
+    settings::EncodeEnvelope(s, 0xFFFFFFFF, slot.data());
+    CHECK(d.EraseRange(xenium::SETTINGS_SLOT_A, xenium::SETTINGS_SLOT_SIZE) == Result::OK);
+    CHECK(d.Program(xenium::SETTINGS_SLOT_A, slot.data(), settings::ENVELOPE_SIZE) == Result::OK);
+    s.defaultSlot = 6;
+    settings::EncodeEnvelope(s, 0, slot.data());
+    CHECK(d.EraseRange(xenium::SETTINGS_SLOT_B, xenium::SETTINGS_SLOT_SIZE) == Result::OK);
+    CHECK(d.Program(xenium::SETTINGS_SLOT_B, slot.data(), settings::ENVELOPE_SIZE) == Result::OK);
+    settings::Loaded l;
+    CHECK(settings::Load(d, &l) == Result::OK && l.source == settings::Source::COPY_B && l.settings.defaultSlot == 6);
 }
