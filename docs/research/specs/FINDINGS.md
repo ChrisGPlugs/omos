@@ -185,4 +185,5 @@ writes the recovery sectors themselves, and genuine Xenium recovery stays untouc
 | Going back to an earlier build, recovering from a failed save | [settings_rollback_workflow.md](settings_rollback_workflow.md) |
 | Recovery firmware, payload and release packaging (specification only) | [recovery_firmware_and_payload.md](recovery_firmware_and_payload.md) |
 | Recovery installation policy (specification only) | [recovery_installation_policy.md](recovery_installation_policy.md) |
+| The xemu fork's Xenium profiles: what is measured and what is model | [xemu_xenium_profiles_report.md](xemu_xenium_profiles_report.md) |
 | The settings format OMOS implements | [docs/settings_format.md](../../settings_format.md) |

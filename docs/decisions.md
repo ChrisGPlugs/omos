@@ -526,21 +526,28 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
       (`recovery_command_access.md`; from the newest copy of v0.1, the one in checkpoint v0.17, which adds the operator's
       confirmation that the chip was unplugged to change the switch), the Black ICE flash write and recovery-sector
       write addenda v0.1, the settings-sector addendum v0.3, the settings rollback note (draft v2), the recovery
-      firmware and payload specification v0.4 and the recovery installation policy v0.2 (the newest versions; none
-      newer than the brief listed). New: `FINDINGS.md` (the conclusions, measured versus proposed), `README.md`
+      firmware and payload specification v0.4, the recovery installation policy v0.2 (the newest versions; none
+      newer than the brief listed) and the xemu Xenium profiles report (`xemu_xenium_profiles_report.md`, owner's yes,
+      2026-12-22). New: `FINDINGS.md` (the conclusions, measured versus proposed), `README.md`
       (reading order, licence, how to credit) and `LICENSE` (the CC BY 4.0 legal code).
     - **Review edits** (each file's status block lists its own): a status block on every file (what it is, the
       specimens, the implementation status, the flash warning); the factory recovery loader described by its interface
       only (code addresses, allocator internals and its fill byte removed); the original firmware's configuration key
       names and the specimens' fill byte removed; references to checkpoints and the prototype marked "private research
       record"; the implementation specification no longer called an agent handoff. No EEPROM contents, keys, serials,
-      dump contents, home paths or the master password were found; image hashes (CRC32, SHA-256) stay.
+      dump contents, home paths or the master password were found; image hashes (CRC32, SHA-256) stay. The profiles
+      report: its repository line names the public fork, and its references to the session brief point to the private
+      research record.
     - **Not published, covered by the repository:** the settings envelope format draft (`docs/settings_format.md`) and
       the EEPROM backup design draft (`docs/settings_format.md`, the README, decisions 48-50).
     - **Not published, private research record:** the research checkpoints (v0.1-v0.17) and everything in them, test
       logs, diagnostics and their sources, session briefs, handoffs, the Xenium driver plan, superseded versions, and
-      the preview provenance drafts. **Candidates awaiting the owner's answer:** the xemu Xenium profiles report and the
-      OMOS Xenium driver report.
+      the preview provenance drafts, and the OMOS Xenium driver report (owner, 2026-12-22): a draft session report on
+      OMOS's own development, built on the unpublished driver plan and envelope draft; its results are the code in
+      `src/xenium/` and `src/settings/`, `docs/settings_format.md` and decisions 45-50, and its status line (writes off
+      in release builds) was superseded by decision 50.
+    - **Names:** the live tree names the researcher by the handle ChrisGPlugs only (owner, 2026-12-22); the credit line
+      is "Xenium and OpenXenium research by ChrisGPlugs, OMOS project, CC BY 4.0". Past history is not rewritten.
     - **Repository rules follow** (decisions 52 and 55 widened): `.gitignore` tracks `docs/research/specs/`;
       `tools/hooks/pre-commit` accepts only Markdown files and `LICENSE` directly in it, and applies every other check
       to them; `docs/repo_hygiene.md`, the README and `THIRD_PARTY_NOTICES.md` say the code is GPL-2.0-or-later and

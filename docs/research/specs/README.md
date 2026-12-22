@@ -22,6 +22,8 @@ Writing modchip flash can make a chip unbootable. These documents describe teste
 6. [settings_rollback_workflow.md](settings_rollback_workflow.md): going back to an earlier build, and what to do after a failed save.
 7. [recovery_firmware_and_payload.md](recovery_firmware_and_payload.md) and [recovery_installation_policy.md](recovery_installation_policy.md):
    the recovery firmware, payload and installation policy. **Specification only: not yet implemented or qualified.**
+8. [xemu_xenium_profiles_report.md](xemu_xenium_profiles_report.md): how the xemu fork's genuine-ice and openxenium-legacy profiles
+   model the specimens, measured versus model, and their tests.
 
 Each document starts with a status block: what it is, the specimens tested, and how far it is implemented. The documents keep their own
 version numbers inside; their published file names have none. Where they cite each other by title and version, the titles map to these
@@ -37,6 +39,7 @@ files:
 | OMOS settings: rollback note (draft v2) | settings_rollback_workflow.md |
 | Recovery firmware and payload specification v0.4 | recovery_firmware_and_payload.md |
 | Recovery installation policy addendum v0.2 | recovery_installation_policy.md |
+| Xemu Xenium profiles: session report | xemu_xenium_profiles_report.md |
 
 Two working drafts are not published because OMOS now documents what they proposed: the settings envelope format (see
 [docs/settings_format.md](../../settings_format.md)) and the EEPROM backup design (see docs/settings_format.md, the README's manager and
@@ -52,7 +55,9 @@ code included, is GPL-2.0-or-later.
 
 Credit the research as:
 
-> Xenium and OpenXenium research by Chris Grandin (ChrisGPlugs), OMOS project, CC BY 4.0, https://github.com/ChrisGPlugs/omos
+> Xenium and OpenXenium research by ChrisGPlugs, OMOS project, CC BY 4.0
+
+with a link to the repository, https://github.com/ChrisGPlugs/omos.
 
 If you change a document, say so. Public sources the research relied on (the OpenXenium VHDL, the flash data sheets) are cited in the
 documents; their own licences and terms apply to them.
