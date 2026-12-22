@@ -114,7 +114,8 @@ def manager_case(case):
 
 def genuine_steps(case):
     if case == "settings":
-        return H.LIST_START + RENAME + ["reset", "until:auto-boot slot 3@120", "wait:1", "shot:countdown_after_reset", "until:auto-boot: booting@15"]
+        # The countdown is 1 s (genuine_image's timeout): the shot comes right after its line, or it lands on the restart into slot 3.
+        return H.LIST_START + RENAME + ["reset", "until:auto-boot slot 3@120", "shot:countdown_after_reset", "until:auto-boot: booting@15"]
     if case == "save_refused":
         return H.LIST_START + ["press:Y", "until:settings saved (default)@60", "wait:1.5", "shot:refused", "press:A", "wait:1", "shot:list_after",
                                "reset", "until:READY@120", "wait:1.5", "shot:list_after_reset"]

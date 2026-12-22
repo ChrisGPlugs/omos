@@ -583,8 +583,24 @@ class Qmp:
         return self.cmd("human-monitor-command", **{"command-line": line}).get("return", "")
 
     def words(self, address, count):
+        """count 32-bit words of guest physical memory. Raises Unreadable when the monitor does not give them (it answers "Cannot access
+        memory" while the machine resets, for example)."""
         out = self.hmp(f"xp/{count}wx {address:#x}")
-        return [int(w, 16) for row in out.splitlines() if ":" in row for w in row.split(":")[1].split()]
+        return self._hex_words(out, count, f"xp {address:#x}")
+
+    def virtual_word(self, address):
+        """One 32-bit word at a guest virtual address (paging on), or Unreadable."""
+        return self._hex_words(self.hmp(f"x/1wx {address:#x}"), 1, f"x {address:#x}")[0]
+
+    @staticmethod
+    def _hex_words(out, count, what):
+        try:
+            words = [int(w, 16) for row in out.splitlines() if ":" in row for w in row.split(":")[1].split()]
+        except ValueError:
+            words = []
+        if len(words) < count:
+            raise Unreadable(f"{what}: {out.strip()[:80]}")
+        return words
 
 
 def png(path, data, w=640, h=480, pitch=640 * 4):
@@ -612,7 +628,20 @@ def map_address(path, symbol):
     return None
 
 
+class Unreadable(Exception):
+    """The monitor did not return the memory asked for."""
+
+
 def shot(q, out, seconds, fatal_at=None, bugcheck_at=None):
+    """A screenshot and the state beside it. When the machine is resetting, memory cannot be read: the shot then records why
+    ("unreadable") and has no picture, and the run goes on (a judge that needs the picture fails on its own)."""
+    try:
+        return take_shot(q, out, seconds, fatal_at, bugcheck_at)
+    except Unreadable as e:
+        return {"seconds": seconds, "png": None, "unreadable": str(e)}
+
+
+def take_shot(q, out, seconds, fatal_at, bugcheck_at):
     start = q.words(0xFD600800, 1)[0] & 0x03FFFFFF  # NV2A PCRTC start address: the surface on screen
     dump = os.path.join(out, f"fb_{seconds}.bin")
     # The guest is paused while its picture is read: a dump taken while the GPU draws into it has frozen xemu (2026-12-12).
@@ -634,9 +663,9 @@ def shot(q, out, seconds, fatal_at=None, bugcheck_at=None):
     record = q.words(0x23A0, 4)
     result = {"seconds": seconds, "png": name, "surface": f"{start:#x}", "eip": eip, "flash_title_record": [f"{v:#010x}" for v in record]}
     if fatal_at:
-        result["fatal_error_code"] = int(q.hmp(f"x/1wx {fatal_at:#x}").split(":")[1].split()[0], 16)
+        result["fatal_error_code"] = q.virtual_word(fatal_at)
     if bugcheck_at:
-        result["bug_check_code"] = int(q.hmp(f"x/1wx {bugcheck_at:#x}").split(":")[1].split()[0], 16)
+        result["bug_check_code"] = q.virtual_word(bugcheck_at)
     return result
 
 
@@ -666,10 +695,15 @@ def diagnose(q, p, seconds=3.0):
             try:
                 regs = q.hmp("info registers")
                 eips.add(next((t.split("=")[1] for t in regs.split() if t.startswith("EIP=")), "?"))
+            except (OSError, TimeoutError, ValueError):
+                break
+            try:
                 start = q.words(0xFD600800, 1)[0] & 0x03FFFFFF
                 # The picture's top quarter, by its address and a sample of its words: a flip or a redraw changes it.
                 frames.add((start, tuple(q.words(start, 64)), tuple(q.words(start + 640 * 4 * 120, 64))))
-            except (OSError, TimeoutError, ValueError, IndexError):
+            except Unreadable:
+                frames.add("unreadable")  # a machine in reset has no picture to read; its EIP is still sampled
+            except (OSError, TimeoutError, ValueError):
                 break
             time.sleep(seconds / 4)
         d["eip_moves"], d["frames_change"] = len(eips) > 1, len(frames) > 1
