@@ -2,6 +2,10 @@
 <!-- SPDX-FileCopyrightText: 2026 OMOS contributors -->
 # Test audit (phase 1: proposal, nothing changed yet)
 
+**Done (phase 2, 2026-12-22):** the layout below was carried out as approved, with the owner's answers to section 9; decision 59 in
+[decisions.md](decisions.md) records where every test went, and [testing.md](testing.md) is how to run them now. This file stays as the
+proposal and the measurements it was based on.
+
 Audit of every test in OMOS as of `c2ac791` (v0.1.0), branch `omos/test-audit`, 2026-12-22. The goal is to see which tests still
 earn their place, then regroup them by feature into four tiers without losing coverage of anything that once broke on hardware.
 **This document only proposes.** No test was changed, moved or removed; phase 2 does only what the owner approves.

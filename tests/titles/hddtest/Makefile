@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
 # The hard disk security library's xemu test (docs/libraries_plan.md, phase 5): Operations A and B end to end against
-# xemu-xenium's ATA security model, one step per power-on (tools/omos_hdd_test.py runs the boots). It LOCKS AND UNLOCKS
+# xemu-xenium's ATA security model, one step per power-on (tools/tests/xemu/test_hdd_security.py runs the boots). It LOCKS AND UNLOCKS
 # THE DRIVE, so it runs only on xemu's drive ("QEMU HARDDISK"): on a console it sends nothing and fails. Built on the same
 # XODK as the manager (OMOS_XODK_SDK).
 XODK_WS ?= $(abspath ../../../..)

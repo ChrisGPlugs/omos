@@ -9,7 +9,7 @@
 // that the flash guard refuses protected flash. With a default bank set it first counts down and
 // boots it, unless a button is pressed or held. START shows the About box (the name and the credits for this chip).
 //
-// Every step is also printed ("OMOS: ..."), which a serial kernel puts on COM1 for the tests (tools/omos_m2_test.py).
+// Every step is also printed ("OMOS: ..."), which a serial kernel puts on COM1 for the tests (tools/tests/xemu/).
 
 #include <xodk.hpp>
 

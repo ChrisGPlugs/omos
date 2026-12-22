@@ -160,16 +160,16 @@ Each phase ends with host tests passing and an xemu run. Hardware runs happen on
    states. The state is kept in a small file beside the disk image, so a power cycle in the runner keeps it. Operations A and B, and
    the post-reset check, then run end to end in xemu with the OXOS kernel's real boot unlock, before any hardware.
    **Done, 2026-12-18 (L21-L23):** `src/hdd_security/console/adapter`, `xemu-xenium` branch `omos/ata-security`, `tests/titles/hddtest/`
-   and `tools/omos_hdd_test.py` (12 checks, including the kernel's fatal error 6 for another console's lock).
+   and `tools/omos_hdd_test.py` (now `tools/tests/xemu/test_hdd_security.py`) (12 checks, including the kernel's fatal error 6 for another console's lock).
 6. **UI in the OMOS manager (decision L1):** the first release is reporting only. An EEPROM screen (sections valid or not, settings
    decoded, factory fields read-only, the key present yes/no, never its value) and a hard disk screen (model, serial, the security
    flags). Backup, editing, restore and Operations A/B come in later releases, behind confirmations.
    **Done, 2026-12-18 (L24-L25):** `src/report` with 3 host tests, and the manager's report (START, then X), seen in xemu and on the console.
 7. **Hardware:** EEPROM report and backup, then a user field edit, then a restore, on the maintainer's console with a backup kept
    outside it. HDD reporting, then Operation A/B on a spare drive. Each run is agreed beforehand.
-   **EEPROM done, 2026-12-18 (L27):** backup, edit (survived a cold boot), restore on the console, with `tests/titles/eepromhw/`. HDD
+   **EEPROM done, 2026-12-18 (L27):** backup, edit (survived a cold boot), restore on the console, with `tests/titles/eepromhw/` (now `tests/hardware/eepromhw/`). HDD
    reporting done with phase 6. **Operations A/B done, 2026-12-18 (L28):** on the console's own (expendable) drive, with
-   `tests/titles/hddtest/`'s hardware counterpart `tests/titles/hddhw/`, a power cycle between steps; the kernel unlocked the drive B locked.
+   `tests/titles/hddtest/`'s hardware counterpart `tests/titles/hddhw/` (now `tests/hardware/hddhw/`), a power cycle between steps; the kernel unlocked the drive B locked.
 
 ## 5. The maintainer's answers (2026-12-18)
 

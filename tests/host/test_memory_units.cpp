@@ -141,7 +141,7 @@ void Bulk(UTR_T *t)
     t->bIsTransferDone = 1;
 }
 
-// --- A FATX volume on the unit, as the dashboard formats one (tools/omos_media.py's unit): a 4 KiB superblock that
+// --- A FATX volume on the unit, as the dashboard formats one (harness.py media unit, tools/tests/xemu/): a 4 KiB superblock that
 // counts clusters in 4 KiB sectors, a 16-bit cluster table rounded up to 4 KiB, 16 KiB clusters from 1, the top folder in
 // cluster 1. \OMOS (cluster 2) holds BIOS.BIN (clusters 3 to 18).
 

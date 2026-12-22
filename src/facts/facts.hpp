@@ -27,7 +27,7 @@ struct Console {
 };
 
 // Reads everything; the drives' space only with drives (ReadDrives). The manager starts before anything has touched the
-// hard disk, which may hang (omos_m2_test's disk_hung): it reads the drives later, on the owner's action.
+// hard disk, which may hang (test_boot's disk_hung): it reads the drives later, on the owner's action.
 [[nodiscard]] Console Read(bool drives = true);
 
 // Maps the hard disk's drives (as the file browser does) and reads their space.

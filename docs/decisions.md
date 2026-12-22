@@ -465,3 +465,52 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
       available; on real hardware they are not. Choosing a layout on the console is planned for a future milestone.
     - **Where it is said:** the README (Milestone 2, "Bank sizes in 0.1.0"), [`docs/testing.md`](testing.md), and the
       release notes' limitations ([`publish_plan.md`](licensing/publish_plan.md), section 6).
+
+59. **The tests are laid out by feature, in four tiers; nothing is lost, and the untested hardware bugs got tests** (owner, 2026-12-22;
+    the audit: [`testing_audit.md`](testing_audit.md); how to run them: [`testing.md`](testing.md)).
+    - **What:** the xemu suites moved from `tools/omos_*_test.py` (one per milestone) to `tools/tests/xemu/test_<feature>.py`, sharing
+      `tools/tests/xemu/harness.py`; each case runs on the board profiles it applies to (`xemu`, `genuine-ice`, `openxenium-legacy`,
+      `aladdin1mb`). The tiers are `make test-fast` (every commit, under a minute), `make test-standard` (every merge to `dev`, about
+      46 minutes), `make test-full` (each release, about 1 h 50 min) and the hardware checklist (`make test-hardware` prints it). The
+      host tests split `test_main.cpp` by feature, and `make -C tests/host fast` samples the power cuts (first and last 32 writes,
+      every 17th between).
+    - **Why:** the milestone suites repeated each other (m2 reran the host tests and the m1 suite, m3 the host tests: about 26 minutes
+      of repeats in the standard set), ran some profiles on one feature and not another, and two cases failed on the legacy profile
+      because they started from a stored 0.0.7 image a fresh clone did not have.
+    - **Owner's answers (audit section 9):** boot time is a full-tier check with a generous limit (median cold boot 5 s, READY 25 s),
+      still runnable as a benchmark (`--bench`); every start image is built from the current code, the packer stamping a lower version
+      (0.0.8, 0.0.6) for the update and downgrade cases, and no binary is stored, which also clears flash_legacy's `update` and
+      `write_fail`; the 512 KiB and 1 MiB layout cases stay on the xemu profile until the bank-size milestone; about 46 minutes a
+      merge is fine; builds are reproducible (below).
+    - **The two untested hardware bugs got tests, both PROTECTED, both fast tier:** FATX names over 42 characters (0.0.13):
+      `tests/host/check_fatx_names.py`; memory-unit short reads (0.0.4): `tests/host/test_memory_units.cpp`, XODK's memory-unit reader on
+      a fake unit that returns fewer bytes than asked (honestly, silently, with only the residue, or always from one sector).
+    - **Reproducible builds:** XODK stamps `SOURCE_DATE_EPOCH` instead of the clock (lld-link `-timestamp:`, cxbe, isonator, and
+      `make iso` over extract-xiso's volume time) on ChrisGPlugs/xodk `reproducible-builds` (`12a1266` and `fab2b67`, on `845f1ab`),
+      proposed upstream; OMOS pins `fab2b67` until an XODK release has it, then the release.
+      `src/omos.mk` sets `SOURCE_DATE_EPOCH` to the last commit's time; `test_reproducible.py` (full tier) builds twice and compares.
+    - **Where every test went** (no case was dropped; the PROTECTED list in [`testing.md`](testing.md) names the new places):
+      - `tests/host/test_main.cpp`: the Xenium cases to `test_xenium.cpp`, the settings cases to `test_settings.cpp`, the Aladdin cases
+        to the new `test_aladdin.cpp`, the install cases to the new `test_install.cpp`; `--decode` and `--regions` stay in `test_main.cpp`.
+      - `omos_m1_test.py` (removed, with `tests/titles/m1_test`): `good` and `cold_boots` to `test_boot` cold_boots (the manager instead
+        of the LED test title: the same 2BL bank writes 2 then 1, N cold boots); `corrupt`, `bad_header`, `empty` to `test_boot`
+        bad_manager, bad_header, no_manager (now on both chips); `baseline` to `test_harness` baseline.
+      - `omos_m2_test.py` (removed): `host` and `m1` (reruns) dropped as repeats; `list`, `copy_verify`, `erase`, `guard`, `size` to
+        `test_manager` (size is its summary line); `boot_256`, `boot_512`, `boot_1m`, `boot_tsop`, `restart`, `autoboot`,
+        `autoboot_held`, `disk_blank`, `disk_slow`, `disk_hung`, `disk_control` to `test_boot`; `bad_settings`, `newer_damaged`,
+        `rename_default` to `test_settings`; `write_hdd`, `write_mu` to `test_media`.
+      - `omos_m3_test.py` (removed): `host` dropped as a repeat; `boot_user`, `restart`, `boot_tsop`, `autoboot`, `no_manager`,
+        `bad_manager` to `test_boot` (the same names but `boot_user`); `xenium_on_aladdin`, `aladdin_on_xenium` to `test_boot`
+        wrong_kernel; `list`, `about`, `verify`, `copy_hidden`, `erase`, `guard`, `wp_refused` to `test_manager`; `settings_reset`,
+        `bad_settings` to `test_settings`; `write_hdd`, `write_mu`, `mu_other_layout`, `mu_leftover`, `mu_damaged` to `test_media`.
+      - `omos_genuine_test.py` (removed): `settings`, `save_refused`, `foreign` to `test_settings`; `erase_refused` to `test_manager`;
+        `diag_genuine`, `diag_open` to `test_diag` report (genuine-ice, openxenium-legacy).
+      - Renamed, cases unchanged: `omos_flash_test.py` → `test_flash_tool.py` (and `OMOS_XENIUM_PROFILE=genuine-ice` /
+        `openxenium-legacy` runs → its profiles); `omos_cut_test.py` → `test_power_cut.py`; `omos_eeprom_test.py` →
+        `test_eeprom_backup.py`; `omos_hdd_test.py` → `test_hdd_security.py`; `omos_driver_test.py` → `test_xenium_driver.py`;
+        `omos_freeze_test.py` → `test_harness.py` (guest_hang, xemu_freeze); `omos_boot_time.py` → `test_boot_time.py`.
+      - Run by hand until now, now in the standard tier: `tests/titles/libprobe` (`test_kernel_contract.py`) and
+        `tests/titles/eepromtest` (`test_eeprom_backup.py` library).
+      - The helpers `omos_xemu.py`, `omos_pad.py`, `omos_media.py` and `omos_test_images.py` became sections of `harness.py`
+        (`harness.py xemu|media|images`).
+      - `tests/titles/eepromhw` and `hddhw` moved to `tests/hardware/` (run by hand only, hardware checklist items 7 and 8).

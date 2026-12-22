@@ -5,6 +5,10 @@
 Every file tracked on `omos/licensing` (based on dev e87bdd8), as of 2026-12-21: where it came from, its licence and
 header now, and what it can become when OMOS is relicensed.
 
+**Updated 2026-12-22 for the test layout (decision 59):** the file table and `inventory.csv` drop the removed test scripts
+(`tools/omos_*_test.py`, the xemu helpers, `tests/titles/m1_test`), add the new test files, and follow `eepromhw` and `hddhw` to
+`tests/hardware/`. Every new file is written for OMOS under GPL-2.0-or-later; the summary below still counts the files of 2026-12-21.
+
 **Since decision 54 (2026-12-21) OMOS is GPL-2.0-or-later.** The sections below record the state the relicence
 started from (all MIT); the file table and `inventory.csv` show each file's licence after it. The same rows, with first and last commit, commit count
 and authors, are in [`inventory.csv`](inventory.csv). Decision 53 in [`../decisions.md`](../decisions.md) records this
@@ -35,7 +39,7 @@ inventory and what it leaves to the owner.
 
 **OXOS's FLASHBOOT work** lives in the owner's public OXOS fork (github.com/ChrisGPlugs/oxos, branches
 `omos/flashboot`, `omos/flashboot-0.6.10`, `omos/flashboot-0.6.10-final`, `omos/xenium-2bl-priming`), under OXOS's
-GPL-2.0 and headers; OMOS only builds it (`src/omos.mk`, `tools/omos_m2_test.py`, `tools/omos_handoff.py`) and
+GPL-2.0 and headers; OMOS only builds it (`src/omos.mk`, `tools/tests/xemu/harness.py`, `tools/omos_handoff.py`) and
 records which OXOS commit each flash image used ([`../flash_builds.md`](../flash_builds.md)). It stays under OXOS's
 licence. **The flash images** (to be committed under `releases/`, decision 52) contain that GPL-2.0 boot bank, so
 each released image needs OXOS's source at the recorded commit to stay available (the fork is public) and a GPL-2.0
@@ -63,7 +67,7 @@ URLs, "copied/adapted/based on" notes.
   OpenXenium, Aladdin-Lattice), xboxdevwiki.net's FATX and hard drive pages (facts), the SVG namespace.
 - **Facts and published vectors, not code:** RFC 2202 HMAC-SHA1 vectors (`tests/host/test_hdd.cpp`,
   `tests/titles/libprobe/main.cpp`), the chips' CFI tables from their datasheets (`tests/host/sim_xenium.hpp`),
-  FATX and partition layout from xboxdevwiki.net (`tools/omos_media.py`).
+  FATX and partition layout from xboxdevwiki.net (`tools/omos_media.py`, since 2026-12-22 part of `tools/tests/xemu/harness.py`).
 - **Not compared, not available locally:** OpenXenium (VHDL; OMOS drives its registers, credited), fatx, Modxo. The
   only Modxo copy on this machine is inside a PrometheOS download, which OMOS's rules keep out of reach; it was not
   opened.
@@ -126,7 +130,9 @@ Confirmed by the owner (2026-12-21): `pc-assembly-disassembly.txt` and `verified
 |---|---|---|---|
 | `.gitignore` | GPL-2.0-or-later | written for OMOS |  |
 | `LICENSE` | GPL-2.0 (licence text) | written for OMOS | the verbatim GPL-2.0 text from gnu.org (decision 54) |
+| `Makefile` | GPL-2.0-or-later | written for OMOS | decision 59 |
 | `README.md` | GPL-2.0-or-later | written for OMOS | written for OMOS; line 122 still credits canvas/pad/font copied from XODK Dash, files removed in 3037d5e |
+| `THIRD_PARTY_NOTICES.md` | GPL-2.0-or-later | written for OMOS |  |
 | `VERSION` | none (data/config file); GPL-2.0-or-later (repository licence) | written for OMOS |  |
 | `apps/diag/Makefile` | GPL-2.0-or-later | written for OMOS |  |
 | `apps/diag/main.cpp` | GPL-2.0-or-later | written for OMOS |  |
@@ -164,6 +170,7 @@ Confirmed by the owner (2026-12-21): `pc-assembly-disassembly.txt` and `verified
 | `docs/research/XENIUM_OPENXENIUM_PROVENANCE.md` | GPL-2.0-or-later | written for OMOS (the owner, AI-assisted) | provenance; version 0.3 of 2026-12-21 |
 | `docs/settings_format.md` | GPL-2.0-or-later | written for OMOS |  |
 | `docs/testing.md` | GPL-2.0-or-later | written for OMOS | testing notes (decision 57) |
+| `docs/testing_audit.md` | GPL-2.0-or-later | written for OMOS | decision 59 |
 | `src/aladdin/aladdin.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `src/aladdin/aladdin.hpp` | GPL-2.0-or-later | written for OMOS |  |
 | `src/chip/chip.cpp` | GPL-2.0-or-later | written for OMOS |  |
@@ -202,54 +209,61 @@ Confirmed by the owner (2026-12-21): `pc-assembly-disassembly.txt` and `verified
 | `src/tool/tool.hpp` | GPL-2.0-or-later | written for OMOS |  |
 | `src/xenium/xenium.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `src/xenium/xenium.hpp` | GPL-2.0-or-later | written for OMOS |  |
+| `tests/hardware/eepromhw/Makefile` | GPL-2.0-or-later | written for OMOS | moved from `tests/titles/eepromhw/Makefile` (decision 59) |
+| `tests/hardware/eepromhw/main.cpp` | GPL-2.0-or-later | written for OMOS | moved from `tests/titles/eepromhw/main.cpp` (decision 59) |
+| `tests/hardware/hddhw/Makefile` | GPL-2.0-or-later | written for OMOS | moved from `tests/titles/hddhw/Makefile` (decision 59) |
+| `tests/hardware/hddhw/main.cpp` | GPL-2.0-or-later | written for OMOS | moved from `tests/titles/hddhw/main.cpp` (decision 59) |
 | `tests/host/Makefile` | GPL-2.0-or-later | written for OMOS |  |
+| `tests/host/check_fatx_names.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
 | `tests/host/check_manifest_regions.py` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/host/check_settings_format.py` | GPL-2.0-or-later | written for OMOS |  |
+| `tests/host/fake_xodk/input/usb/front_port.h` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tests/host/fake_xodk/input/usb/usb_host.h` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tests/host/fake_xodk/runtime/kernel/kernel.h` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tests/host/fake_xodk/windows.h` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tests/host/helpers.hpp` | GPL-2.0-or-later | written for OMOS | decision 59 |
 | `tests/host/sha1.hpp` | GPL-2.0-or-later | written for OMOS | written for OMOS from FIPS 180-4 / RFC 2104; its 80-round loop shares 11 normalised lines with OXOS's kernel/src/crypto/crypto.cpp (GPL-2.0): the standard's own round structure, different names |
 | `tests/host/sha256.hpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/host/sim_aladdin.hpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/host/sim_xenium.hpp` | GPL-2.0-or-later | written for OMOS | written for OMOS; the AMD and Spansion CFI tables are the chips' datasheet values |
 | `tests/host/test.hpp` | GPL-2.0-or-later | written for OMOS |  |
+| `tests/host/test_aladdin.cpp` | GPL-2.0-or-later | written for OMOS | decision 59 |
 | `tests/host/test_eeprom.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/host/test_eeprom_service.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/host/test_hdd.cpp` | GPL-2.0-or-later | written for OMOS | written for OMOS; RFC 2202 HMAC-SHA1 test vectors; a synthetic 16-byte key (decision 52) |
+| `tests/host/test_install.cpp` | GPL-2.0-or-later | written for OMOS | decision 59 |
 | `tests/host/test_main.cpp` | GPL-2.0-or-later | written for OMOS |  |
+| `tests/host/test_memory_units.cpp` | GPL-2.0-or-later | written for OMOS | decision 59 |
 | `tests/host/test_report.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/host/test_settings.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/host/test_settings_backup.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/host/test_xenium.cpp` | GPL-2.0-or-later | written for OMOS |  |
-| `tests/titles/eepromhw/Makefile` | GPL-2.0-or-later | written for OMOS |  |
-| `tests/titles/eepromhw/main.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/titles/eepromtest/Makefile` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/titles/eepromtest/main.cpp` | GPL-2.0-or-later | written for OMOS |  |
-| `tests/titles/hddhw/Makefile` | GPL-2.0-or-later | written for OMOS |  |
-| `tests/titles/hddhw/main.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/titles/hddtest/Makefile` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/titles/hddtest/main.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/titles/libprobe/Makefile` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/titles/libprobe/main.cpp` | GPL-2.0-or-later | written for OMOS | written for OMOS; RFC 2202 HMAC-SHA1 test vectors |
-| `tests/titles/m1_test/Makefile` | GPL-2.0-or-later | written for OMOS |  |
-| `tests/titles/m1_test/main.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/titles/xenium_driver_test/Makefile` | GPL-2.0-or-later | written for OMOS |  |
 | `tests/titles/xenium_driver_test/main.cpp` | GPL-2.0-or-later | written for OMOS |  |
 | `tools/hooks/allowlist` | GPL-2.0-or-later | written for OMOS |  |
 | `tools/hooks/pre-commit` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_boot_time.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_cut_test.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_driver_test.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_eeprom_test.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_flash_test.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_freeze_test.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_genuine_test.py` | GPL-2.0-or-later | written for OMOS |  |
 | `tools/omos_handoff.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_hdd_test.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_m1_test.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_m2_test.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_m3_test.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_media.py` | GPL-2.0-or-later | written for OMOS | written for OMOS; FATX and retail partition layout from xboxdevwiki.net (facts, linked) |
 | `tools/omos_pack.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_pad.py` | GPL-2.0-or-later | written for OMOS |  |
 | `tools/omos_settings.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_test_images.py` | GPL-2.0-or-later | written for OMOS |  |
-| `tools/omos_xemu.py` | GPL-2.0-or-later | written for OMOS |  |
-| `THIRD_PARTY_NOTICES.md` | GPL-2.0-or-later | written for OMOS |  |
+| `tools/tests/run_tier.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/harness.py` | GPL-2.0-or-later | written for OMOS | decision 59; holds what `omos_xemu.py`, `omos_pad.py`, `omos_media.py` and `omos_test_images.py` were: FATX and retail partition layout from xboxdevwiki.net (facts, linked) |
+| `tools/tests/xemu/test_boot.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_boot_time.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_diag.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_eeprom_backup.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_flash_tool.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_harness.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_hdd_security.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_kernel_contract.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_manager.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_media.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_power_cut.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_reproducible.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_settings.py` | GPL-2.0-or-later | written for OMOS | decision 59 |
+| `tools/tests/xemu/test_xenium_driver.py` | GPL-2.0-or-later | written for OMOS | decision 59 |

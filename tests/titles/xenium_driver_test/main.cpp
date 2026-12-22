@@ -4,7 +4,7 @@
 // The Xenium driver's guest test (OMOS's Xenium spec v0.1, 4.4), through the console's real ports and flash window. It
 // runs as OMOS's flash title (bank 2, which the FLASHBOOT 2BL loaded; bank 1 is selected again when it starts) and
 // prints one line per check, "XDT: <check>: PASS|FAIL <detail>", then "RESULT: PASSED" or "RESULT: FAILED". What depends
-// on the board model (the first-read pattern, the protection map) is printed for tools/omos_driver_test.py to judge.
+// on the board model (the first-read pattern, the protection map) is printed for tools/tests/xemu/test_xenium_driver.py to judge.
 // The only sector it writes is 0x0C0000 (slot 6), which the suite leaves erased, and it puts that sector back erased.
 
 #include <chrono>

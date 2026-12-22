@@ -1,47 +1,178 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# Testing notes
+# Testing
 
-The xemu suites are in `tools/` (`omos_*_test.py`) and the host tests in `tests/host/` (`make -C tests/host`). They run on the
-xemu-xenium fork (ChrisGPlugs/xemu). Each suite's cases are listed at the top of its script. This file records what a suite needs that
-the repository does not hold, and the issues known as of the pre-public gate (2026-12-21,
-[public_release_checklist.md](licensing/public_release_checklist.md), item 7).
+OMOS is tested in four tiers. The host tests are in `tests/host/`, the xemu suites in `tools/tests/xemu/` (one script per feature, sharing
+`harness.py`), and the hardware tests are a checklist run by hand. The xemu suites run on the xemu-xenium fork (ChrisGPlugs/xemu, branch
+`omos/dev`), which models the Xenium (three board profiles) and the 1 MB Aladdin. Each script lists its cases at the top (`--help`), and
+`--list` prints which profiles each case runs on in each tier. Decision 59 records how the tests reached this layout (the test audit,
+[testing_audit.md](testing_audit.md)).
 
-## Baseline (2026-12-21)
-Every suite passes except flash_legacy, at 17/19 (the known issue below). That holds both in a fresh clone of `omos/licensing` and in
-the working repository.
+## Tiers
 
-## Start images not in the repository
-The flash suites (`tools/omos_flash_test.py`, with any `OMOS_XENIUM_PROFILE`) start every case from images built by earlier OMOS
-versions:
-- `out/flash/omos_xenium_2mb_v0.0.7.bin`
-- `out/flash/omos_aladdin_1mb_v0.0.7.bin`
+| Tier | Command | When | Time | What runs |
+|---|---|---|---|---|
+| fast | `make test-fast` | every commit | under 1 min | the host tests with the power cuts sampled, the memory-unit test, the three host checks |
+| standard | `make test-standard` | every merge to `dev` | about 46 min | the host tests with every power cut, then each xemu suite once on its standard profiles |
+| full | `make test-full` | before each release | about 1 h 50 min | the host tests, every xemu case on every profile it applies to, every power-cut point, 10 cold boots, the harness checks, the boot time, two clean builds compared byte for byte |
+| hardware | `make test-hardware` (prints the checklist) | before each release, and on a new board or kernel | by hand | [the checklist below](#hardware-checklist), on each chip |
 
-`out/` is ignored, so a fresh clone does not have them, and the suite stops at its first case with FileNotFoundError. These images are
-not published. Until the test audit (below), the suite runs only where those images were built.
+Each tier writes `out/tests/<tier>_<time>/`: one folder and log per suite and `summary.txt` (each suite's result and time, then
+`RESULT: PASSED` or `FAILED`). `tools/tests/run_tier.py <tier> --only boot,manager` runs some suites of a tier; `--no-build` uses
+what is built. A failed suite does not stop the tier; a failed build does.
+
+The standard and full tiers build everything once (`harness.py build`: the manager, OXOS's FLASHBOOT serial kernels for both chips,
+the stock serial kernel, the coloured bank images, the flash tool, the diagnostic and the driver test title), then run each suite with
+`--no-build`.
+
+### Running one suite
+
+```
+python3 tools/tests/xemu/test_boot.py --tier standard               # build, then the standard profiles
+python3 tools/tests/xemu/test_boot.py --only boot_tsop --profiles aladdin1mb --no-build
+python3 tools/tests/xemu/test_power_cut.py --points 2               # two cut points a scenario
+make -C tests/host run ARGS=Envelope                                 # host tests whose names contain Envelope
+```
+
+Every suite takes `--tier standard|full` (default full), `--profiles`, `--only`, `--out`, `--no-build`, `--window` and `--list`, and
+writes `DIR/<profile>/<case>/` (serial.log, xemu.log, screenshots, state.json) and `DIR/summary.txt`.
+
+## Layout
+
+```
+tests/host/                    host tests (C++23, no framework): test_xenium, test_aladdin, test_settings, test_settings_backup,
+                               test_install, test_eeprom, test_eeprom_service, test_hdd, test_report, test_memory_units (XODK's
+                               memory-unit reader on a fake unit); check_settings_format.py, check_manifest_regions.py,
+                               check_fatx_names.py
+tools/tests/xemu/harness.py    the shared part: paths, builds, profiles, boot() (each run in its own xemu process), the suite runner,
+                               the xemu runner and virtual pad, FATX media, the coloured bank images
+tools/tests/xemu/test_*.py     boot, manager, settings, media, power_cut, flash_tool, xenium_driver, eeprom_backup, hdd_security,
+                               kernel_contract, diag, harness, boot_time, reproducible
+tools/tests/run_tier.py        the tiers (the top-level Makefile's test-* targets)
+tests/titles/                  test titles the suites run: xenium_driver_test, libprobe, eepromtest, hddtest
+tests/hardware/                titles for real hardware, built and run by hand only: eepromhw, hddhw
+```
+
+The host memory-unit test builds XODK's memory-unit code from the XODK checkout beside `omos/` (`XODK_SRC`), at the commit OMOS pins.
+
+## Profiles
+
+A profile is the board a case runs on: `xemu`, `genuine-ice` and `openxenium-legacy` are modchip-xenium's board models (the measured
+genuine Xenium ICE, with 0x1C0000-0x1DFFFF protected; the measured OpenXenium-style board, which drops the first port access after most
+flash reads), and `aladdin1mb` is the modchip-aladdin device. `harness.profile_env()` sets `OMOS_XENIUM_PROFILE` for each run.
+
+| Suite | standard | full |
+|---|---|---|
+| test_boot | the boot cases on the boards they apply to (256 KiB banks on the three Xenium profiles, the user bank on the Aladdin; TSOP, restart and auto-boot on all four); error screens on xemu and aladdin1mb; the disk cases on xemu; 3 cold boots on xemu and openxenium-legacy | every case on every profile it applies to; 10 cold boots on each Xenium profile. The 512 KiB and 1 MiB layout cases and disk_control stay on xemu |
+| test_manager | xemu and aladdin1mb (the Aladdin-only cases on the Aladdin); erase_refused on genuine-ice | list, erase and guard on all four; copy_verify on each Xenium profile |
+| test_settings | genuine-ice (settings, save_refused, foreign), openxenium-legacy (rename_default, bad_settings, newer_damaged), aladdin1mb (settings_reset, bad_settings) | the Xenium manager cases on each Xenium profile, bad_settings on all four |
+| test_media | xemu (write_hdd, write_mu), aladdin1mb (all five) | write_hdd and write_mu on all four; the memory-unit layout cases on xemu and aladdin1mb |
+| test_power_cut | genuine-ice, 4 cut points a scenario | genuine-ice every point (23 a scenario); openxenium-legacy 4 a scenario |
+| test_flash_tool | the 7 core cases (fresh, update, same, wrong_chip, settings, write_fail, backup_keep) on every profile they apply to | all 19 cases (the Xenium-only ones on the three Xenium profiles) |
+| test_xenium_driver | the three Xenium profiles | same |
+| test_eeprom_backup | genuine-ice; the library title (no modchip) | same |
+| test_hdd_security | one run (its own xemu, no OMOS image) | same |
+| test_kernel_contract | libprobe (no modchip) | same |
+| test_diag | genuine-ice, openxenium-legacy | same |
+| test_harness | none | xemu |
+| test_boot_time | none | xemu, 5 cold boots: median cold boot at most 5 s, READY at most 25 s (2026-12-22: 1.41 s and 7.66 s) |
+| test_reproducible | none | host only: two clean builds, every file's SHA-256 the same, the XBE times holding SOURCE_DATE_EPOCH |
+
+`test_boot_time.py --bench OUT LABEL=BOOT_BANK ...` times boot banks against each other and judges nothing.
+
+## Power-cut sampling
+
+The host tests cut the power at every write of the settings code (`EnvelopeSaveSurvivesAPowerCutAtEveryWrite` and the three backup
+tests), about 257 s of the host run. The fast tier keeps all four tests but runs them at a subset of the cut points (`--sampled`,
+`tests/host/test.hpp`): the first 32 and last 32 writes, and every 17th between. 17 is coprime with the 4 cycles of a program and the
+6 of an erase, so every phase of each flash command is still cut somewhere; a stride of 16 would only ever cut the same phase. The
+standard and full tiers cut at every write.
+
+## Start images
+
+Every flash image a suite boots is built from the current tree by `omos_pack.py`; no image is stored. The flash tool's cases that start
+from an older OMOS use the same build with the packer stamping a lower version (`--omos-version 0.0.8`; the downgrade offers 0.0.6).
+Until 2026-12-22 they started from a stored 0.0.7 image, which a fresh clone did not have, and whose 2BL predates the primed bank
+selection of 0.0.12, so `update` and `write_fail` failed on `openxenium-legacy`. The coloured OXOS images the banks hold are built into
+`build/test_images/` (`harness.py images`).
 
 ## Layouts written by the tests
-The m2 cases `list`, `boot_512` and `boot_1m` boot Xenium banks of 512 KiB (slot 8) and 1 MiB (slot 9). The test builds their start
-images with `omos_pack.py --settings --layout …`, writing a layout into the settings that the console cannot make: in 0.1.0 the manager
-only reads the layout, and every bank a user can write is 256 KiB (decision 58). These cases cover the driver and the manager's handling
-of those layouts, not a feature available on hardware. The `write_hdd` cases (m2 and m3) check the refusal of a 512 KiB file for a
-256 KiB bank.
 
-## Known issue: flash_legacy `update` and `write_fail`
-Under `OMOS_XENIUM_PROFILE=openxenium-legacy`, these two cases fail. They start from the 0.0.7 image, whose FLASHBOOT 2BL predates the
-bank-selection fix of 0.0.12 (primed bank selection, OXOS `b27a198`). The profile deliberately reproduces the legacy OpenXenium's dropped
-first port write, so the old 2BL fails ("80 No Xenium Found", an empty serial log) before the flash tool runs. The `settings` case
-passes because it puts a stock OXOS in the boot bank.
+`test_boot`'s `boot_512` and `boot_1m` and `test_manager`'s `list` boot Xenium banks of 512 KiB (slot 8) and 1 MiB (slot 9). The test
+builds their start images with `omos_pack.py --settings --layout …`, writing a layout into the settings that the console cannot make: in
+0.1.0 the manager only reads the layout, and every bank a user can write is 256 KiB (decision 58). These cases cover the driver and the
+manager's handling of those layouts, not a feature available on hardware, and run on the xemu profile only until the bank-size
+milestone. The `write_hdd` cases check the refusal of a 512 KiB file for a 256 KiB bank.
 
-This is a stale test setup, not a driver problem: the current driver and 2BL passed on real OpenXenium hardware with 0.0.12.
+## When xemu freezes
 
-## Test audit (to do)
-- Build the start images from the current tree, instead of reading old builds from `out/flash`. That fixes the fresh-clone gap and the
-  flash_legacy known issue (start `update` and `write_fail` from a primed image).
-- Investigate the one-off freezes seen in the fresh-clone run of 2026-12-21 and the 0.1.0 run of 2026-12-22:
-  - eeprom `store`: xemu froze (QMP stopped answering) after "eeprom backup: store OK";
-  - genuine `settings`: the guest hung after the reset (eip stuck at `fffffecc`); it hung the same way in the 0.1.0 run (eip
-    `fffffebd`), so it recurs;
-  - flash_genuine `downgrade`: the tool offered 0.0.6, but the downgrade warning step timed out after 180 s;
-  - flash_legacy `backup_residual` (0.1.0 run, 2026-12-22): xemu froze (QMP stopped answering) after the tool's checks.
+xemu sometimes stops outright. The xemu runner diagnoses every run that stopped responding: when QMP no longer answers, xemu itself
+froze, and the suite runs that case once more and says so in its summary (`reruns: 1 (… xemu froze, QMP silent)`); a case that freezes
+twice fails. A guest that hangs while QMP answers is OMOS's or the kernel's failure and never runs again. `test_harness.py` checks both
+diagnoses on real runs. The power-cut, HDD security and kernel contract suites manage their own runs and are not run again.
 
-  Each passed when run again on its own.
+## PROTECTED tests
+
+A PROTECTED test is the regression test for a bug found on real hardware (or a real regression found otherwise). **A PROTECTED test is
+never removed or weakened without a decision entry in [decisions.md](decisions.md) that names where its coverage goes.** A new hardware
+bug gets a regression test in the lowest tier that can reproduce it, marked PROTECTED here with its build or decision.
+
+| Bug | From | PROTECTED tests | Tier |
+|---|---|---|---|
+| Memory-unit short reads (the unit returned fewer bytes than asked) | build 0.0.4 | host `test_memory_units`: MemoryUnitShortReadsAreSentAgainAndTheFileComesWhole, MemoryUnitThatAlwaysComesUpShortFailsTheReadWithAReason, MemoryUnitShortSectorReadLeavesTheCallersBufferAlone | fast |
+| FATX names over 42 characters | 0.0.13 (withdrawn) | host `check_fatx_names.py` | fast |
+| 4 KiB-cluster units counted wrongly | 0.0.6 | `test_media` write_mu | standard |
+| Another formatter's layout not found | 0.0.5, 0.0.7 | `test_media` mu_other_layout | standard |
+| Leftover slots | 0.0.8 | `test_media` mu_leftover | standard |
+| Garbled folder names | 0.0.4 | `test_media` mu_damaged | standard |
+| Genuine Xenium settings not saving (top-boot sector map) | 0.0.9, decision 35 | host TakesTheSectorLayoutFromCfiTopBootReversed, XeniumTakesTheKnownMapWhateverTheBootFlag, XeniumAcceptsTheDescriptorsInEitherOrder, XeniumRefusesContradictoryOrMissingGeometry; `test_xenium_driver` (genuine-ice); `test_settings` settings | fast, standard |
+| Legacy OpenXenium stale-nibble bank selection | decision 34, fixed in 0.0.12 | host XeniumDetectsEachProfileAndItsFirstRead, XeniumSimulatorBitesUnprimedAccess, XeniumSelectsEveryBankWithReadback, XeniumLostBankWriteIsReportedAndStopsTheOperation, XeniumRestoresOnceMoreThenStops, XeniumReadsTheWholeFlashInEveryProfile; `test_xenium_driver`, `test_boot`, `test_settings`, `test_flash_tool` and `test_diag` on openxenium-legacy | fast, standard |
+| Genuine protection map (0x1C0000-0x1DFFFF) | decision 36 | host XeniumReportsTheMeasuredProtection, XeniumTreatsOddProtectionAsUnknown, XeniumKeepsTheRecoveryAreaAndUnqualifiedSettings; `test_xenium_driver` and `test_diag` on genuine-ice | fast, standard |
+| Settings slot alternation across a cold boot | 0.0.14, decision 45 | host EnvelopeLoadTakesTheNewestGoodCopyAndWritesNothing, EnvelopeKeepsEveryRule; `test_settings` settings, rename_default, settings_reset | fast, standard |
+| Power cut during a settings save | decision 42 | host EnvelopeSaveSurvivesAPowerCutAtEveryWrite and the three Backup…SurvivesAPowerCutAtEveryWrite tests; `test_power_cut` to_a, to_b | fast (sampled), standard |
+| HDD lock must survive a power cycle | L7, L14, L28 | host hdd_operation_b_and_power_cycle, hdd_pending_check; `test_hdd_security` lock_unlock; hardware checklist 8 | fast, standard, hardware |
+| HDD serial with leading spaces; word 128's extra bits | L13 | host hdd_parse_identify, hdd_password, hdd_pending_check | fast |
+| The manager hung on a disk whose reads hang | 5e09241 | `test_boot` disk_hung (and disk_control, which proves the throttle really hangs reads) | standard |
+| The driver took stale data for a program | decision 31 | host XeniumDoesNotTakeStaleDataForAProgram, XeniumStopsWhenTheFlashDoesNotReturnToItsData | fast |
+
+## Hardware checklist
+
+Hardware tests are run by hand, never by a script; flash work counts as done only after it ran on a console. For each chip (OpenXenium,
+genuine Xenium-ICE, Aladdin 1 MB), with the release images:
+
+1. **Flash** with the flash tool from a disk: it identifies the chip, shows only OMOS's regions changing, verifies. Look for: no write
+   outside OMOS's regions; the restart comes up in the manager.
+2. **Boot** each user bank and the TSOP (console flash) row; a reset returns to the same bank. Look for: on the OpenXenium, every bank
+   boots the first time (stale nibble, decision 34).
+3. **Settings**: rename a bank, set a default, cold-boot (power off at the wall), check both survived; repeat once (slot alternation,
+   decision 45). On the genuine Xenium-ICE this is the 0.0.9 bug (decision 35).
+4. **Memory units**: write a bank from each of the 8 MB, 1 GB and 4 GB units (one formatted by a dashboard, one by another formatter,
+   one with leftover slots). Look for: the unit is listed, the bank's SHA-256 matches the file after writing (short reads, 0.0.4; 4 KiB
+   clusters, 0.0.6; leftover slots, 0.0.8).
+5. **Diagnostic** on each Xenium: board type and protection as expected (genuine: 0x1C0000-0x1DFFFF protected), the flash unchanged.
+6. **libprobe** once per new OXOS kernel: RESULT: PASSED.
+7. **eepromhw** (`tests/hardware/eepromhw`, `STEP=backup`, `edit`, `restore`, one run each): the chip equals the backup at the end.
+8. **hddhw** on an expendable drive only (`tests/hardware/hddhw`, `STEP=a`, power cycle, `STEP=b`, cold boot, `STEP=verify`): the
+   kernel unlocks the drive after the power cycle (L7, L14, L28).
+
+## Coverage map
+
+Where each behaviour is tested. Decision 59 lists where each test of the old layout went.
+
+| Behaviour | Host (fast) | xemu |
+|---|---|---|
+| Chip detection, sector layouts, guards | test_xenium, test_aladdin | test_xenium_driver; test_manager guard |
+| Bank selection, boot, restart, TSOP, auto-boot | test_xenium (bank selection) | test_boot |
+| FLASHBOOT error screens (no manager, bad header, damaged manager, the other chip's kernel) | | test_boot |
+| Banks list, copy, verify, erase, refusals | test_xenium, test_aladdin | test_manager |
+| Settings format, envelope, slots, damage | test_settings, check_settings_format.py | test_settings |
+| Power cuts during saves | test_settings, test_settings_backup | test_power_cut |
+| Writing a bank from a disk or memory unit | test_memory_units (short reads) | test_media |
+| The flash tool's install, manifest and refusals | test_install, check_manifest_regions.py, check_fatx_names.py | test_flash_tool |
+| EEPROM library and backup | test_eeprom, test_eeprom_service, test_settings_backup | test_eeprom_backup |
+| HDD security library | test_hdd | test_hdd_security |
+| The manager's console report | test_report | test_manager list |
+| Kernel services the libraries use | | test_kernel_contract |
+| The read-only diagnostic | | test_diag |
+| The harness's freeze diagnosis | | test_harness |
+| Boot time | | test_boot_time |
+| Reproducible builds | | test_reproducible |

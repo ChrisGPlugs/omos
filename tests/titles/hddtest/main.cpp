@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OMOS contributors
 
 // The hard disk security library's xemu test (docs/libraries_plan.md, phase 5). One step per power-on; the step to run
-// is in E:\OMOSTEST\HDD\STEP.TXT, which each step writes for the next (tools/omos_hdd_test.py powers xemu off and on
+// is in E:\OMOSTEST\HDD\STEP.TXT, which each step writes for the next (tools/tests/xemu/test_hdd_security.py powers xemu off and on
 // between them, and checks xemu's ATA security log and state file):
 //   lock    the drive is not secured: Operation A has nothing to do; Operation B locks it (master and derived user
 //           password, HIGH) and stops at "awaiting power cycle"; B again is refused; the pending check is saved, and

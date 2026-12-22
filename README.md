@@ -52,9 +52,20 @@ OMOS is licensed under GPL-2.0-or-later. Third-party code keeps its own licence;
 | `apps/` | what ships: `manager/` (the bank manager), `flash_tool/` (installs and updates OMOS), `splash/` (the boot splash) |
 | `src/` | the shared library every title includes (`src/omos.mk`): chip drivers, settings, install, EEPROM and hard disk security |
 | `tests/host/` | host tests, `make -C tests/host` |
-| `tests/titles/` | test and probe titles: `m1_test` (milestone 1), `libprobe`, `eepromtest` and `hddtest` (xemu), `eepromhw` and `hddhw` (console) |
-| `tools/` | packing, hand-off and the xemu test suites (what they need, known issues: [`docs/testing.md`](docs/testing.md)) |
-| `docs/` | decisions, plans and chip notes |
+| `tests/titles/` | titles the xemu suites run: `xenium_driver_test`, `libprobe`, `eepromtest`, `hddtest` |
+| `tests/hardware/` | titles for a real console, run by hand: `eepromhw`, `hddhw` |
+| `tools/` | packing and the hand-off; `tools/tests/`: the xemu test suites and the tier runner |
+| `docs/` | decisions, plans and chip notes; how to test: [`docs/testing.md`](docs/testing.md) |
+
+## Testing
+
+```sh
+make test-fast        # every commit: host tests, power cuts sampled, under a minute
+make test-standard    # every merge to dev: every power cut, then each xemu suite on its standard profiles, about 46 minutes
+make test-full        # before each release: every case on every profile, boot time, two builds compared, about 1 h 50 min
+make test-hardware    # prints the hardware checklist, run by hand on each chip
+```
+What each tier runs, the board profiles, the PROTECTED tests and the hardware checklist: [`docs/testing.md`](docs/testing.md).
 
 ## Branches and releases
 
@@ -73,10 +84,9 @@ or damaged title shows an error screen (OMOS codes 80-85; 80-89 is OMOS's range,
 
 | Piece | Where | Licence |
 |---|---|---|
-| Test title (reads 0xEE/0xEF, sets the LED) | `tests/titles/m1_test/` | GPL-2.0-or-later |
 | Boot splash, "ómós" (OXOS's style; generated) | `apps/splash/make_omos_splash.py` → `apps/splash/omos_splash.svg` | GPL-2.0-or-later |
 | Image packer | `tools/omos_pack.py` | GPL-2.0-or-later |
-| xemu runner, milestone test | `tools/omos_xemu.py`, `tools/omos_m1_test.py` | GPL-2.0-or-later |
+| xemu test harness and the boot suite | `tools/tests/xemu/harness.py`, `tools/tests/xemu/test_boot.py` | GPL-2.0-or-later |
 | OXOS `FLASHBOOT=1` | OXOS fork, branch `omos/xenium-2bl-priming` (`b27a198`, based on v0.6.10) | GPL-2.0 |
 | Xenium emulation fixes | Team Resurgent xemu fork (ChrisGPlugs/xemu), branch `omos/dev` | LGPL-2.1+ / GPL-2.0 |
 
@@ -88,19 +98,20 @@ that stamp `SOURCE_DATE_EPOCH` instead of the clock, proposed upstream (see `app
 OMOS pins the release.
 
 ```sh
-python3 -I tools/omos_m1_test.py            # build everything, pack every case, boot each in xemu-xenium; RESULT: PASSED / FAILED
-python3 -I tools/omos_m1_test.py --no-build --only good,empty --boots 3
+python3 -I tools/tests/xemu/test_boot.py --tier standard   # build everything, then boot each case in xemu-xenium; RESULT: PASSED / FAILED
+python3 -I tools/tests/xemu/test_boot.py --no-build --only no_manager,bad_header --profiles xemu
 ```
-Evidence goes to `out/m1_<time>/`: per case its screenshots, xemu's Xenium log and `state.json`, and `summary.txt`.
+Evidence goes to `out/tests/boot_<time>/`: per profile and case its screenshots, serial log, xemu's chip log and `state.json`, and
+`summary.txt`.
 
 By hand:
 ```sh
 python3 -I apps/splash/make_omos_splash.py             # apps/splash/omos_splash.svg: the "ómós" boot splash
-make -C ../OXOS/kernel flashboot SPLASH=$PWD/apps/splash/omos_splash.svg   # ../OXOS/build/kernel/flashboot/bios_256k.bin
-make -C tests/titles/m1_test iso                      # tests/titles/m1_test/build/OMOS_Test/OMOS_Test.iso
-python3 -I tools/omos_pack.py --boot ../OXOS/build/kernel/flashboot/bios_256k.bin --title tests/titles/m1_test/build/OMOS_Test/OMOS_Test.iso --out omos.bin
+make -C ../OXOS/kernel flashboot_serial SPLASH=$PWD/apps/splash/omos_splash.svg   # ../OXOS/build/kernel/flashboot_serial/bios_256k.bin
+make -C apps/manager && make -C apps/manager iso      # apps/manager/build/OMOS/OMOS.iso
+python3 -I tools/omos_pack.py --boot ../OXOS/build/kernel/flashboot_serial/bios_256k.bin --title apps/manager/build/OMOS/OMOS.iso --out omos.bin
 python3 -I tools/omos_pack.py --info omos.bin
-python3 -I tools/omos_xemu.py omos.bin out/try --shots 3,30
+python3 -I tools/tests/xemu/harness.py xemu omos.bin out/try --serial --window
 ```
 
 ### The image (OpenXenium, 2 MiB)
@@ -149,7 +160,7 @@ With a default bank set, the manager first counts down (the settings' timeout) a
 | Settings in the Xenium's flash (two copies, newest good one wins) | `src/settings/`, `tools/omos_settings.py`, [`docs/settings_format.md`](docs/settings_format.md) | GPL-2.0-or-later |
 | Bank manager | `apps/manager/` (built on XODK's `xodk::ui` widgets) | GPL-2.0-or-later |
 | Host tests (simulated chip from the datasheet: the guard, the settings copies, power cuts) | `tests/host/` | GPL-2.0-or-later |
-| Test images (OXOS with a splash colour per slot), virtual pad, milestone test | `tools/omos_test_images.py`, `tools/omos_pad.py`, `tools/omos_m2_test.py` | GPL-2.0-or-later |
+| Test images (OXOS with a splash colour per slot), virtual pad, the manager and settings suites | `tools/tests/xemu/harness.py`, `tools/tests/xemu/test_manager.py`, `test_settings.py` | GPL-2.0-or-later |
 | Xenium emulation: sector and chip erase, programming, bank kept across resets, recovery switch | xemu fork, branch `omos/dev` | LGPL-2.1+ |
 
 **The flash guard:** the driver refuses every erase and program from 0x100000 to 0x1FFFFF (the manager, the boot bank, the recovery
@@ -158,22 +169,22 @@ tests try every protected sector; the manager's guard check tries again on the c
 Since the common Xenium driver ([`docs/decisions.md`](docs/decisions.md) 34-43): 0x1C0000-0x1FFFFF is never written but for the two
 settings slots, which every build writes (decision 50; `OMOS_SETTINGS_WRITES=0` builds one that refuses them). Each
 slot holds a settings envelope ([`docs/settings_format.md`](docs/settings_format.md)); another firmware's data there is replaced only
-with the owner's yes, and `tools/omos_cut_test.py` cuts the power during a save. Every bank switch is
-primed, read back and undone after. `OMOS_XENIUM_PROFILE=genuine-ice` or `openxenium-legacy` runs any suite on that board model;
-`tools/omos_driver_test.py` runs the driver's guest test on all three profiles, `tools/omos_genuine_test.py` the settings and the read-only
-diagnostic (`apps/diag/`).
+with the owner's yes, and `tools/tests/xemu/test_power_cut.py` cuts the power during a save. Every bank switch is
+primed, read back and undone after. Each xemu suite runs its cases on the board profiles
+they apply to (`xemu`, `genuine-ice`, `openxenium-legacy`, `aladdin1mb`; `--profiles` picks some): `test_xenium_driver.py` runs the
+driver's guest test on the three Xenium profiles, `test_diag.py` the read-only diagnostic (`apps/diag/`).
 
 ### Run it
 ```sh
-python3 -I tools/omos_m2_test.py              # build everything, then every case (host tests, xemu cases, the m1 suite); RESULT: PASSED / FAILED
-python3 -I tools/omos_m2_test.py --no-build --out out/m2_x --only list,copy_verify --window   # some cases, xemu visible
+python3 -I tools/tests/xemu/test_manager.py --tier standard     # build everything, then the manager's cases; RESULT: PASSED / FAILED
+python3 -I tools/tests/xemu/test_manager.py --no-build --only list,copy_verify --profiles xemu --window   # some cases, xemu visible
 make -C tests/host                            # the host tests alone
 python3 -I tools/omos_pack.py --boot BOOT.bin --title apps/manager/build/OMOS/OMOS.iso --out omos.bin \
     --bank 3=a_256k.bin --bank 8=b_512k.bin --settings --layout 2 --default 3 --name "3=My BIOS"
 ```
-The cases are listed at the top of `tools/omos_m2_test.py`. Each is judged from the manager's COM1 log (a serial kernel), xemu's Xenium log,
-the kernel's fatal error code and, for a bank boot, the splash the booted bank's 2BL copied into RAM (each test image has its own colour, so
-it names the bank). Evidence: `out/m2_<time>/`.
+Each suite lists its cases at the top (`test_boot.py`, `test_manager.py`, `test_settings.py`, `test_media.py`). Each case is judged from the
+manager's COM1 log (a serial kernel), xemu's chip log, the kernel's fatal error code and, for a bank boot, the splash the booted bank's 2BL
+copied into RAM (each test image has its own colour, so it names the bank). Evidence: `out/tests/<suite>_<time>/`.
 
 ### Banks and restarts
 The bank register is not reset by a reset (OpenXenium's VHDL does not clear it on LPC reset), so after A boots a bank, a reset boots that
@@ -205,9 +216,9 @@ that writes a raw full-chip image (PrometheOS/Xenium Tools): that writes the use
   brief left a choice: [`docs/m3_decisions.md`](docs/m3_decisions.md).
 
 ```sh
-python3 -I tools/omos_m3_test.py --out out/m3     # build, then every Aladdin case in the xemu fork's modchip-aladdin device
+python3 -I tools/tests/run_tier.py standard --only boot,manager,settings,media   # the Aladdin cases run on the aladdin1mb profile
 python3 -I tools/omos_pack.py --chip aladdin1mb --boot BOOT.bin --title apps/manager/build/OMOS/OMOS.iso --out omos_aladdin_1mb.bin
-python3 -I tools/omos_xemu.py omos_aladdin_1mb.bin out/run --chip aladdin --serial --window   # boot it by hand
+python3 -I tools/tests/xemu/harness.py xemu omos_aladdin_1mb.bin out/run --chip aladdin --serial --window   # boot it by hand
 ```
 The packer writes `OUT.sha256` next to each image, and fails when the boot bank has less than 16 KiB free (both chips).
 
@@ -233,7 +244,7 @@ diagnostic (`apps/diag/`) has the same layout, with its report in BOARD, BANKS, 
 |---|---|---|
 | The shared library (drivers and guards, detection, settings, install, console bus, files) | `src/`, listed in `src/omos.mk` | GPL-2.0-or-later |
 | The tool | `apps/flash_tool/` | GPL-2.0-or-later |
-| Its xemu suite (both chips, thirteen cases each; the Xenium also the six EEPROM backup questions) | `tools/omos_flash_test.py` | GPL-2.0-or-later |
+| Its xemu suite (every profile, thirteen cases each; the Xenium profiles also the six EEPROM backup questions) | `tools/tests/xemu/test_flash_tool.py` | GPL-2.0-or-later |
 
 ### The manifest
 
