@@ -12,7 +12,7 @@ OMOS is tested in four tiers. The host tests are in `tests/host/`, the xemu suit
 | Tier | Command | When | Time | What runs |
 |---|---|---|---|---|
 | fast | `make test-fast` | every commit | under 1 min | the host tests with the power cuts sampled, the memory-unit test, the three host checks |
-| standard | `make test-standard` | every merge to `dev` | about 46 min | the host tests with every power cut, then each xemu suite once on its standard profiles |
+| standard | `make test-standard` | every merge to `dev` | about 50 min | the host tests with every power cut, then each xemu suite once on its standard profiles |
 | full | `make test-full` | before each release | about 1 h 50 min | the host tests, every xemu case on every profile it applies to, every power-cut point, 10 cold boots, the harness checks, the boot time, two clean builds compared byte for byte |
 | hardware | `make test-hardware` (prints the checklist) | before each release, and on a new board or kernel | by hand | [the checklist below](#hardware-checklist), on each chip |
 
