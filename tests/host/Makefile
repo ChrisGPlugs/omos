@@ -31,6 +31,7 @@ fast: $(BUILD)/omos_host_tests
 checks: $(BUILD)/omos_host_tests
 	python3 -I check_settings_format.py $(BUILD)/omos_host_tests
 	python3 -I check_manifest_regions.py $(BUILD)/omos_host_tests
+	python3 -I check_fatx_names.py
 
 $(BUILD)/obj/%.o: %.cpp $(HEADERS)
 	@mkdir -p $(dir $@)

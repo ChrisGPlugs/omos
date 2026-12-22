@@ -63,6 +63,22 @@ def parse(version):
     return tuple(int(part) for part in m.groups())
 
 
+FATX_NAME_MAX = 42  # the console's longest file name (tests/host/check_fatx_names.py; the withdrawn 0.0.13's names were longer)
+
+
+def handed_names(version, suffix=""):
+    """Every file a build of VERSION hands over: each chip's image, its .sha256 and its manifest, and the flash tool and its .sha256.
+    Each must keep its name on the console (FATX), or the flash tool cannot pair them."""
+    images = [f"{base}_v{version}{suffix}.bin" for _, _, base in CHIPS.values()]
+    return (images + [n + ".sha256" for n in images] + [n[:-4] + ".manifest.json" for n in images]
+            + [f"omos_flash_v{version}{suffix}.xbe", f"omos_flash_v{version}{suffix}.xbe.sha256"])
+
+
+def too_long_for_fatx(names):
+    """The names in NAMES that FATX would cut."""
+    return [n for n in names if len(n) > FATX_NAME_MAX]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bump", action="store_true", help="move VERSION to the next patch number first")
@@ -85,12 +101,9 @@ def main():
         version = a.set
     suffix = ""
     names = {chip: f"{base}_v{version}{suffix}.bin" for chip, (_, _, base) in CHIPS.items()}
-    # Every file handed over must keep its name on the console (FATX: 42 characters), or the flash tool cannot pair them.
-    handed = [n for n in names.values()] + [n + ".sha256" for n in names.values()] + [n[:-4] + ".manifest.json" for n in names.values()]
-    handed += [f"omos_flash_v{version}{suffix}.xbe", f"omos_flash_v{version}{suffix}.xbe.sha256"]
-    long = [n for n in handed if len(n) > 42]
+    long = too_long_for_fatx(handed_names(version, suffix))
     if long:
-        sys.exit(f"omos_handoff: longer than FATX's 42 characters: {', '.join(long)}")
+        sys.exit(f"omos_handoff: longer than FATX's {FATX_NAME_MAX} characters: {', '.join(long)}")
     taken = [f"{base}_v{version}{s}.bin" for _, _, base in CHIPS.values() for s in ("", "_st", "_settings_test")
              if os.path.exists(os.path.join(FLASH, f"{base}_v{version}{s}.bin"))]
     if taken:
