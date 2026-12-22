@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: 2026 OMOS contributors
+"""Writing a bank from a file, end to end in xemu-xenium: the manager's file browser on a FATX hard disk and on memory units in a front
+port, the wrong-size refusal, and the memory-unit layouts other formatters leave. (From omos_m2_test.py and omos_m3_test.py, 2026-12-22;
+docs/testing.md.) The fast host test of short memory-unit reads is tests/host/test_memory_units.cpp.
+
+usage: test_media.py [--tier standard|full] [--profiles ...] [--only write_hdd,...] [--out DIR] [--no-build] [--window] [--list]
+
+Cases (Xenium: the image with slots 3, 4 and 8; Aladdin: its one user bank, slot 3):
+  write_hdd        a FATX disk holds a 512 KiB file and a 256 KiB image in E:\\OMOS\\BIOS: the 512 KiB file is refused for a 256 KiB bank, the
+                   image is written (Xenium: slot 3's image into slot 4; Aladdin: slot 4's into slot 3), its hash recorded, the rescan reads it,
+                   and the bank then boots the image's splash
+  write_mu         a memory unit in front port 2 holds an image (Xenium: slot 4's; Aladdin: slot 5's): written into slot 3, which then boots its
+                   splash
+  mu_other_layout  a memory unit whose 8 MB volume sits on a 64 MB device (another formatter's layout): found by search, listed, written from
+  mu_leftover      a memory unit formatted over another file system: 33 slots of its top folder hold that file system's bytes before the
+                   entries: listed (the slots skipped, with a note), written from
+  mu_damaged       a memory unit whose top folder's first entry has bytes no FATX name has, and no folder elsewhere: the browser says why,
+                   nothing written
+Output: DIR/<profile>/<case>/ and DIR/summary.txt; exit status 0 when every case passed.
+"""
+import os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness as H  # noqa: E402
+from test_boot import image  # noqa: E402
+
+# Per chip: (the bank written, the slot whose image the disk holds, its file name, the 512 KiB file), and the memory unit's (bank, slot, name).
+HDD = {"xenium": (4, 3, "red.bin", "orange 512.bin"), "aladdin": (3, 4, "blue.bin", "big 512.bin")}
+MU = {"xenium": (3, 4, "blue.bin"), "aladdin": (3, 5, "green.bin")}
+BOOTED = {"xenium": lambda slot: [str(slot)], "aladdin": lambda slot: ["80000"]}
+
+
+def hdd_steps(chip):
+    target = HDD[chip][0]
+    to_bank = ["press:DOWN"] if target == 4 else []
+    return H.LIST_START + to_bank + [
+        "press:START", "wait:0.5", "shot:tools", "press:A", "until:browse: sources@30", "wait:0.5", "shot:sources", "press:DOWN", "press:A",
+        "press:A", "press:A", "until:browse E:\\OMOS\\BIOS: 2 items@20", "wait:0.5", "shot:folder", "press:A", "until:is 524288 bytes@10",
+        "wait:0.5", "shot:wrong_size", "press:DOWN", "press:A", "wait:0.5", "shot:confirm", "press:A", f"until:write {target} from@120",
+        "until:settings saved (write)@30", "wait:1", "shot:written", "press:A", f"until:bank {target}: OK used@60", "wait:1", "shot:list_after",
+        "press:A", f"until:boot slot {target}@15"] + H.BOOTED_STEPS
+
+
+MU_STEPS = H.LIST_START + [
+    "press:START", "press:A", "until:sources MEMORY UNIT@30", "wait:0.5", "shot:sources", "press:A", "press:A", "press:A",
+    "until:\\OMOS\\BIOS: 1 items@20", "wait:0.5", "shot:folder", "press:A", "wait:0.5", "shot:confirm", "press:A", "until:write 3 from@120",
+    "until:settings saved (write)@30", "wait:1", "shot:written", "press:A", "until:bank 3: OK used@60", "wait:1", "shot:list_after", "press:A",
+    "until:boot slot 3@15"] + H.BOOTED_STEPS
+DAMAGED_STEPS = H.LIST_START + ["press:START", "press:A", "until:sources MEMORY UNIT@30", "press:A", "until:is not a FATX folder@30", "wait:0.5",
+                                "shot:damaged", "press:BACK"]
+
+
+def unit(ctx, chip, case, where):
+    """The memory unit for case: the dashboard's 8 MB layout holding MU[chip]'s image, then changed as the case says."""
+    _, slot, name = MU[chip]
+    path = os.path.join(where + "_unit.img")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    H.make_unit(path, [f"{ctx.images.file(slot)}=\\OMOS\\BIOS\\{name}"], log=os.path.join(ctx.out, "media.log"))
+    if case == "mu_other_layout":
+        # The unit reports 64 MB, but its volume was laid out for 8 MB: the usual layout for 64 MB misses the top folder.
+        os.truncate(path, 64 * 1024 * 1024)
+    elif case == "mu_leftover":
+        with open(path, "r+b") as f:
+            # The top folder is cluster 1, at sector 16 of an 8 MB unit (16 KiB). 33 slots of a 16-bit table (0x0801, 0x0802, ...), as a
+            # 1 GB stick the console formatted over a PC file system had, go before its entries.
+            f.seek(16 * 512)
+            folder = f.read(16384)
+            leftover = b"".join((0x0801 + i).to_bytes(2, "little") for i in range(33 * 32))
+            f.seek(16 * 512)
+            f.write((leftover + folder)[:16384])
+    elif case == "mu_damaged":
+        with open(path, "r+b") as f:
+            # The top folder's first entry's name gets bytes no FATX name has.
+            f.seek(16 * 512 + 2)
+            f.write(b"\x01\xb0")
+    return path
+
+
+def judge_write(chip, case, im, run):
+    serial = run.serial
+    if case == "write_hdd":
+        target, source, name, big = HDD[chip]
+        path = r"E:\\OMOS\\BIOS\\" + re.escape(name)
+        refused = f"OMOS: write {target}: E:\\OMOS\\BIOS\\{big} is 524288 bytes" in serial
+    else:
+        target, source, _ = MU[chip]
+        path = r"MU\d+:\\OMOS\\BIOS\\\w+\.bin"
+        refused = True
+    m = re.search(rf"OMOS: write {target} from {path}: (\w+) sha256 ([0-9a-f]+)", serial)
+    rescans = re.findall(rf"OMOS: bank {target}: OK used sha256 ([0-9a-f]+)", serial)
+    written = bool(m) and m.group(1) == "OK" and im.sha(source).startswith(m.group(2)) and rescans[-1:] == [m.group(2)]
+    found = H.splash_slot(im, run.where, im.colours)
+    resets = H.xenium_resets(run.xemu) if chip == "xenium" else H.aladdin_resets(run.xemu)
+    booted = found == source and resets[-1:] == BOOTED[chip](target)
+    sources = re.findall(r"OMOS: browse: sources (.+)", serial)
+    return written and refused and booted, (f"sources {sources[-1:]}; write: {m.groups() if m else None}, slot {source}'s sha256 "
+                                            f"{im.sha(source)[:16]}, rescan {rescans[-1:]}; 512 KiB file refused: {refused}; slot {target} boots "
+                                            f"slot {found}'s splash, resets {resets[-2:]}")
+
+
+def media_case(case):
+    def fn(ctx, profile, where):
+        chip = H.chip_of(profile)
+        disk = usb = None
+        if case == "write_hdd":
+            target, source, name, big = HDD[chip]
+            disk = H.make_disk(os.path.join(where + "_disk.img"), [f"{ctx.images.file(source)}=E:\\OMOS\\BIOS\\{name}",
+                                                                    f"{ctx.images.file(8)}=E:\\OMOS\\BIOS\\{big}"], log=os.path.join(ctx.out, "media.log"))
+            steps = hdd_steps(chip)
+        else:
+            usb = unit(ctx, chip, case, where)
+            steps = DAMAGED_STEPS if case == "mu_damaged" else MU_STEPS
+        run = H.boot(image(ctx, chip, "a"), where, steps, profile, disk=disk, usb_storage=usb, kernel_map=H.FLASHBOOT_DIR[chip],
+                     window=ctx.window, timeout=300)
+        for media in (disk, usb):
+            if media and os.path.exists(media):
+                os.remove(media)
+        why = H.panic(run)
+        if why:
+            return False, why
+        serial = run.serial
+        if case == "mu_damaged":
+            m = re.search(r"OMOS: memory unit \d+ \\: (.*)", serial)
+            ok = bool(m) and "the top folder (sector 16) is not a FATX folder (first entry name length 4)" in m.group(1) \
+                and "OMOS: write" not in serial and "aladdin_flash" not in run.xemu
+            return ok, f"browser: {m.group(1) if m else None}; nothing written"
+        ok, why = judge_write(chip, "write_hdd" if case == "write_hdd" else "write_mu", ctx.images, run)
+        if case == "mu_leftover":
+            note = "33 folder slots hold no FATX entry (left by an earlier use) and are not shown" in serial
+            return ok and note, f"skipped slots noted: {note}; " + why
+        if case == "mu_other_layout":
+            note = re.search(r"FATX layout found by search: data at sector 16 \(computed \d+\), 16-bit table, 32 sectors a cluster "
+                             r"\(superblock says 4\)", serial) is not None
+            return ok and note, f"layout note logged: {note}; " + why
+        return ok, why
+    return fn
+
+
+XEMU, A = ("xemu",), ("aladdin1mb",)
+CASES = [
+    H.Case("write_hdd", media_case("write_hdd"), standard=XEMU + A, full=H.ALL),
+    H.Case("write_mu", media_case("write_mu"), standard=XEMU + A, full=H.ALL),
+    H.Case("mu_other_layout", media_case("mu_other_layout"), standard=A, full=XEMU + A),
+    H.Case("mu_leftover", media_case("mu_leftover"), standard=A, full=XEMU + A),
+    H.Case("mu_damaged", media_case("mu_damaged"), standard=A, full=XEMU + A),
+]
+
+if __name__ == "__main__":
+    sys.exit(H.suite_main("media", __doc__, CASES, ["manager", "flashboot", "stock", "images"]))
