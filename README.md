@@ -83,7 +83,9 @@ or damaged title shows an error screen (OMOS codes 80-85; 80-89 is OMOS's range,
 ### Run it
 The tools expect the XODK workspace layout: `omos/`, `OXOS/`, `xemu-xenium/` (built with its `./build.sh`) and `sdk/current/xodk/`
 side by side. The manager also needs `sdk/xodk_memory_units/xodk/`, an XODK built (`make`, then `build/sdk/xodk` copied there)
-from ChrisGPlugs/xodk commit `845f1ab` on the branch `feature/memory-units-0.1.14` (see `apps/manager/Makefile`).
+from ChrisGPlugs/xodk commit `fab2b67` on the branch `reproducible-builds`: `feature/memory-units-0.1.14` (`845f1ab`) with builds
+that stamp `SOURCE_DATE_EPOCH` instead of the clock, proposed upstream (see `apps/manager/Makefile`). Once an XODK release has both,
+OMOS pins the release.
 
 ```sh
 python3 -I tools/omos_m1_test.py            # build everything, pack every case, boot each in xemu-xenium; RESULT: PASSED / FAILED

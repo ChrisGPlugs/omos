@@ -9,6 +9,16 @@
 # there: ../src for a title one folder down (the default), ../../src for apps/<name>/, ../../../src for
 # tests/titles/<name>/.
 OMOS_SRC ?= ../src
+# Reproducible builds: XODK stamps SOURCE_DATE_EPOCH, when it is set, instead of the clock (in each XBE's headers and certificate, its PE
+# header and debug directory, and the disc image's volume descriptor), so two builds of the same tree are byte-identical
+# (tools/tests/xemu/test_reproducible.py). It defaults to the last commit's time; a build may set its own.
+# Evaluated here, once (:=), while MAKEFILE_LIST still ends with this file; exported only when it has a value (clang refuses an empty one).
+ifeq ($(origin SOURCE_DATE_EPOCH),undefined)
+SOURCE_DATE_EPOCH := $(shell git -C $(dir $(lastword $(MAKEFILE_LIST))) log -1 --format=%ct 2>/dev/null)
+endif
+ifneq ($(SOURCE_DATE_EPOCH),)
+export SOURCE_DATE_EPOCH
+endif
 OMOS_PORTABLE_SOURCES := $(OMOS_SRC)/chip/chip.cpp $(OMOS_SRC)/chip/detect.cpp $(OMOS_SRC)/xenium/xenium.cpp $(OMOS_SRC)/aladdin/aladdin.cpp \
                          $(OMOS_SRC)/settings/settings.cpp
 OMOS_CONSOLE_SOURCES := $(OMOS_PORTABLE_SOURCES) $(OMOS_SRC)/console/console.cpp $(OMOS_SRC)/files/files.cpp
