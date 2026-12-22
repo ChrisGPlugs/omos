@@ -4,14 +4,15 @@
 """The EEPROM backup in the Xenium's settings, end to end in xemu-xenium (OMOS EEPROM backup design v2, sections 3 and 6): the manager's
 EEPROM tab stores, restores and removes it, finishes an unfinished removal, ends a conflict, and saves a copy to the hard disk. The manager is
 the usual build (one built with OMOS_SETTINGS_WRITES=0 offers none of this). The console's EEPROM is synthetic: patterns with valid
-checksums (synthetic_eeprom), never a console's. save-path saves the whole flash after the run; the case checks what changed, and that no run of
-the EEPROM's bytes is in the serial log.
+checksums (synthetic_eeprom), never a console's. The device saves the whole flash after the run; the case checks what changed, and that no
+run of the EEPROM's bytes is in the serial log. (Was omos_eeprom_test.py, plus the EEPROM library's title, run by hand until then:
+tests/titles/eepromtest, 2026-12-22; docs/testing.md.)
 
-usage: omos_eeprom_test.py [--out DIR] [--only store,restore,...] [--no-build] [--window]
+usage: test_eeprom_backup.py [--tier standard|full] [--profiles ...] [--only store,restore,...] [--out DIR] [--no-build] [--window] [--list]
 
-Cases (profile genuine-ice, a FATX hard disk attached):
-  store        no backup; X, BACK UP: the question's NO leaves the flash as it was; asked again, STORE: the new copy (slot B) holds the console's
-               EEPROM byte for byte, copy A keeps every byte; after a reset the tab says STORED, VERIFIED and MATCHES
+Cases (genuine-ice, a FATX hard disk attached):
+  store        no backup; X, BACK UP: the question's NO leaves the flash as it was; asked again, STORE: the new copy (slot B) holds the
+               console's EEPROM byte for byte, copy A keeps every byte; after a reset the tab says STORED, VERIFIED and MATCHES
   restore      a backup of the console's EEPROM with another language (user settings differ): X, RESTORE: the console's EEPROM becomes the
                backup, a copy of it as it was goes to E:\\OMOS\\EEPROM first; the flash keeps every byte
   remove       a backup in both copies: X, REMOVE: a copy without it, the other slot erased, the image's bytes nowhere in the flash
@@ -19,21 +20,19 @@ Cases (profile genuine-ice, a FATX hard disk attached):
                X, FINISH: the older slot erased, the newest kept byte for byte
   conflict     two copies of the same generation with different backups: the settings save (Y) is refused; X, REMOVE BOTH: neither left
   to_disk      X, SAVE A COPY: the file in E:\\OMOS\\EEPROM holds the console's EEPROM; the flash keeps every byte
-Output: DIR/<case>/ (serial.log, screenshots) and DIR/summary.txt. Exit status 0 when every case passed.
+  library      (no modchip: OXOS's serial kernel through the workspace's tools/xodk-run.sh) tests/titles/eepromtest, the EEPROM library's
+               checks against xemu's EEPROM: RESULT: PASSED. Listed under the xemu profile
+Output: DIR/<profile>/<case>/ (serial.log, screenshots) and DIR/summary.txt; exit status 0 when every case passed.
 """
-import argparse, os, re, shutil, struct, subprocess, sys, time
+import os, re, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import omos_flash_test as flash_test  # noqa: E402
-import omos_genuine_test as genuine  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness as H  # noqa: E402
 import omos_settings  # noqa: E402
 
-OMOS = flash_test.OMOS
-CASES = ["store", "restore", "remove", "finish", "conflict", "to_disk"]
 A, B, SIZE = omos_settings.SLOT_A, omos_settings.SLOT_B, omos_settings.SLOT_SIZE
 AREA = omos_settings.ENVELOPE_EEPROM
-LIST_START = genuine.LIST_START
+LIST_START = H.LIST_START
 TAB = ["press:RT", "press:RT", "until:OMOS: report:@90", "wait:1.5"]  # BANKS -> SETTINGS -> EEPROM, read
 
 
@@ -63,8 +62,8 @@ def record(name="STOCK SERIAL", sequence=2, default=0):
     return omos_settings.encode(sequence, 0, default, 5, {3: name})
 
 
-def start_flash(made, case):
-    flash = bytearray(genuine.image(made))  # slot A: generation 2, no backup; slot B erased
+def start_flash(new, case):
+    flash = bytearray(H.genuine_image(new))  # slot A: generation 2, no backup; slot B erased
     console = synthetic_eeprom(1)
     if case == "restore":
         omos_settings.place(flash, record(), A, 2, eeprom=console)
@@ -122,17 +121,17 @@ def backup_of(flash, at):
     return bytes(flash[at + AREA:at + AREA + 256])
 
 
-def judge(case, where, before, after, serial, eeprom_before, eeprom_after, disk_file):
+def judge(case, before, after, serial, eeprom_before, eeprom_after, disk_file):
     if len(after) != len(before):
         return False, "no flash saved by the device"
-    if flash_test.CRASH.search(serial):
-        return False, "a crash on COM1: " + flash_test.CRASH.search(serial).group(0)
+    if H.CRASH.search(serial):
+        return False, "a crash on COM1: " + H.CRASH.search(serial).group(0)
     console = synthetic_eeprom(1)
     for image in (console, console_eeprom(case), synthetic_eeprom(2)):
         if in_text(serial, image):
             return False, "a run of the EEPROM's bytes is in the serial log"
-    changed = genuine.changed_ranges(before, after)
-    in_slots = genuine.inside(changed, [(A, B + SIZE)])  # the two slots are neighbours: a change to both is one range
+    changed = H.changed_ranges(before, after)
+    in_slots = H.inside(changed, [(A, B + SIZE)])  # the two slots are neighbours: a change to both is one range
     a_same = after[A:A + SIZE] == before[A:A + SIZE]
     b_same = after[B:B + SIZE] == before[B:B + SIZE]
     if case == "store":
@@ -167,83 +166,46 @@ def judge(case, where, before, after, serial, eeprom_before, eeprom_after, disk_
     return False, "unknown case"
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", default=os.path.join(OMOS, "out", "eeprom"))
-    ap.add_argument("--only", default=",".join(CASES))
-    ap.add_argument("--no-build", action="store_true")
-    ap.add_argument("--window", action="store_true")
-    a = ap.parse_args()
-    out = os.path.abspath(a.out)
-    os.makedirs(out, exist_ok=True)
-    if not a.no_build:
-        print("building the manager ...", flush=True)
-        manager = os.path.join(OMOS, "apps", "manager")
-        flash_test.run(["make", "-C", manager, "-j8"], os.path.join(out, "build.log"), 1800)
-        flash_test.run(["make", "-C", manager, "iso"], os.path.join(out, "build.log"), 600)
-    images = os.path.join(out, "images")
-    os.makedirs(images, exist_ok=True)
-
-    class Made:
-        new = flash_test.pack("xenium", os.path.join(images, "omos_xenium_2mb.bin"), flash_test.FLASHBOOT["xenium"], flash_test.MANAGER_ISO,
-                              flash_test.NEW_VERSION)
-
-    results = []
-    for case in a.only.split(","):
-        where = os.path.join(out, case)
-        shutil.rmtree(where, ignore_errors=True)
-        os.makedirs(where)
-        start_path = os.path.join(where, "start.bin")
-        open(start_path, "wb").write(start_flash(Made, case))
-        eeprom_path = os.path.join(where, "eeprom.bin")
-        open(eeprom_path, "wb").write(console_eeprom(case))
-        eeprom_before = console_eeprom(case)
-        readme = os.path.join(where, "readme.txt")
+def backup_case(case):
+    def fn(ctx, profile, where):
+        new = ctx.once("release_xenium", lambda: H.pack_release("xenium", os.path.join(ctx.out, "images", "omos_xenium_2mb.bin"),
+                                                                H.FLASHBOOT["xenium"], H.MANAGER_ISO, H.NEW_VERSION))
+        before = start_flash(new, case)
+        start, disk, readme = where + "_start.bin", where + "_disk.img", where + "_readme.txt"
+        os.makedirs(os.path.dirname(start), exist_ok=True)
+        open(start, "wb").write(before)
         open(readme, "w").write("the OMOS folder for the EEPROM backup tests\n")
-        disk = os.path.join(where, "disk.img")
-        flash_test.run(["python3", "-I", os.path.join(HERE, "omos_media.py"), "disk", disk, "--file", f"{readme}=E:\\OMOS\\readme.txt"],
-                       os.path.join(where, "media.log"), 300)
-        saved = os.path.join(where, "flash_after.bin")
-        cmd = ["python3", "-I", os.path.join(HERE, "omos_xemu.py"), start_path, where, "--serial", "--chip", "xenium", "--steps", ",".join(steps(case)),
-               "--chip-prop", f"save-path={saved}", "--xemu-arg=-drive", f"--xemu-arg=index=0,media=disk,format=raw,file={disk}"]
-        if a.window:
-            cmd.append("--window")
-        env = dict(os.environ, OMOS_XENIUM_PROFILE="genuine-ice")
-        print(f"{case} ...", flush=True)
-        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800, env=env)
-        open(os.path.join(where, "runner.log"), "wb").write(r.stdout)
-        time.sleep(1)
-        serial = open(os.path.join(where, "serial.log"), "rb").read().decode("latin-1") if os.path.exists(os.path.join(where, "serial.log")) else ""
+        H.make_disk(disk, [f"{readme}=E:\\OMOS\\readme.txt"], log=os.path.join(ctx.out, "media.log"))
+        eeprom_before = console_eeprom(case)
+        run = H.boot(start, where, steps(case), profile, disk=disk, save_flash=True, window=ctx.window, timeout=1800, eeprom=eeprom_before)
         disk_file = None
-        m = re.search(r"eeprom backup: (?:restore ok, chip written yes, copy|to disk ok,) (E:\\OMOS\\EEPROM\\<serial>_\S+\.bin)", serial)
+        m = re.search(r"eeprom backup: (?:restore ok, chip written yes, copy|to disk ok,) (E:\\OMOS\\EEPROM\\<serial>_\S+\.bin)", run.serial)
         if m:
             # The log leaves the console's serial out of the file's name (design 3.4): the test knows the synthetic one.
-            serial_number = omos_settings.synthetic_eeprom(1)[0x34:0x40].decode("ascii")
+            serial_number = synthetic_eeprom(1)[0x34:0x40].decode("ascii")
             got = os.path.join(where, "copy_from_disk.bin")
-            subprocess.run(["python3", "-I", os.path.join(HERE, "omos_media.py"), "read", disk, m.group(1).replace("<serial>", serial_number), "--to", got],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
-            disk_file = open(got, "rb").read() if os.path.exists(got) else None
-            if os.path.exists(got):
+            if H.read_off_disk(disk, m.group(1).replace("<serial>", serial_number), got):
+                disk_file = open(got, "rb").read()
                 os.remove(got)  # a synthetic image, but no copies are kept
-        os.remove(disk)
-        before = open(start_path, "rb").read()
-        after = open(saved, "rb").read() if os.path.exists(saved) else b""
-        eeprom_after = open(eeprom_path, "rb").read()
-        if r.returncode:
-            ok, why = False, f"xemu runner exit {r.returncode} (see runner.log)"
-        else:
-            ok, why = judge(case, where, before, after, serial, eeprom_before, eeprom_after, disk_file)
-        if os.path.exists(saved):
-            os.remove(saved)
-        results.append((case, ok, why))
-        print(f"  {'PASS' if ok else 'FAIL'} {case}: {why}", flush=True)
-    lines = [f"{'PASS' if ok else 'FAIL'} {case}: {why}" for case, ok, why in results]
-    passed = sum(1 for r in results if r[1])
-    lines.append(f"{passed}/{len(results)} passed")
-    open(os.path.join(out, "summary.txt"), "w").write("\n".join(lines) + "\n")
-    print(lines[-1])
-    return 0 if passed == len(results) else 1
+        eeprom_path = os.path.join(where, "eeprom.bin")
+        eeprom_after = open(eeprom_path, "rb").read() if os.path.exists(eeprom_path) else b""
+        for path in (start, disk, readme):
+            os.remove(path)
+        if run.rc:
+            return False, f"xemu runner exit {run.rc} (see runner.log)"
+        return judge(case, before, run.flash, run.serial, eeprom_before, eeprom_after, disk_file)
+    return fn
 
+
+def library(ctx, profile, where):
+    rc, serial = H.xodk_run(os.path.join(H.OMOS, "tests", "titles", "eepromtest"), where)
+    crash = H.CRASH.search(serial)
+    ok = rc == 0 and "RESULT: PASSED" in serial and not crash
+    return ok, f"xodk-run.sh exit {rc}; RESULT: PASSED in serial.log: {'RESULT: PASSED' in serial}" + (f"; {crash.group(0)}" if crash else "")
+
+
+CASES = [H.Case(c, backup_case(c), standard=("genuine-ice",)) for c in ("store", "restore", "remove", "finish", "conflict", "to_disk")]
+CASES.append(H.Case("library", library, standard=("xemu",)))
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(H.suite_main("eeprom_backup", __doc__, CASES, ["manager", "flashboot", "stock"]))
