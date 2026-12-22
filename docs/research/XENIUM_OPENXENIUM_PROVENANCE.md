@@ -2,8 +2,8 @@
 <!-- SPDX-FileCopyrightText: 2026 OMOS contributors -->
 # OMOS — Xenium and OpenXenium research provenance and acknowledgements
 
-**Version:** 0.3 (draft for review)  
-**Date:** 21 December 2026  
+**Version:** 0.4 (draft for review)  
+**Date:** 22 December 2026 (0.4: section 6 links the published specifications)  
 **Scope:** The Xenium and OpenXenium research workstream only: hardware and CPLD behaviour, the Xenium-family OMOS flash driver, corresponding Xemu compatibility models, Xenium-family settings and EEPROM-backup storage, and resident recovery firmware and recovery payloads. This is not a project-wide OMOS research provenance or a complete third-party dependency register.
 
 ## 1. Foreword
@@ -94,20 +94,22 @@ The following are contributions of the OMOS investigation, with the distinction 
 
 ## 6. Relationship to the OMOS specifications
 
-This provenance accompanies the following specification lineage. Version numbers refer to the research handoffs, not to a certification or production implementation version.
+This provenance accompanies the following specification lineage. Version numbers refer to the research documents, not to a certification or production implementation version. Since 22 December 2026 the final specifications are published in [`specs/`](specs/) under CC BY 4.0 (decision 60); start with [FINDINGS.md](specs/FINDINGS.md).
 
-| Document family | Main provenance carried forward |
-|---|---|
-| Xenium / OpenXenium implementation specification v0.1 | OpenXenium VHDL, NOR documentation, existing Xemu fork context; measured bank/register/protection behaviour and shared driver/model contracts. |
-| Recovery Command Access Addendum v0.1 | Factory recovery analysis and physical comparisons; separate selection and protection behaviour. |
-| Black ICE Flash Write Qualification Addendum v0.1 | Normal-mode user flash programming, erase, restoration and persistence measurements. |
-| Black ICE Recovery Sector Write Qualification Addendum v0.1 | Normal-mode recovery-sector write qualification and policy boundaries. |
-| Settings Sector Qualification Addendum v0.3 (superseding earlier revisions) | Three-sector hardware qualification on both specimens, proposed A/B records, privacy and consent policy, and normative terminal-error versus unknown-completion handling. |
-| Recovery Installation Policy Addendum v0.2 | Project owner’s deployment policy separating normal-mode bundled installation and explicit personal-backup recovery restoration from physical recovery operations. |
-| Xenium OMOS Research Checkpoint v0.17 | Consolidated experimental record through the 2 MiB loader tests, with open questions identified. |
-| OMOS Recovery Firmware and Payload Specification v0.4 | Two recovery artifacts, legacy compatibility, later recovery installation results, `recovery.cfg`, explicit reset behaviour, integrated release package, and user-owned backup recovery-only restoration in OMOSflash. |
+| Document family | Published as | Main provenance carried forward |
+|---|---|---|
+| Xenium / OpenXenium implementation specification v0.1 | [implementation_specification.md](specs/implementation_specification.md) | OpenXenium VHDL, NOR documentation, existing Xemu fork context; measured bank/register/protection behaviour and shared driver/model contracts. |
+| Recovery Command Access Addendum v0.1 | [recovery_command_access.md](specs/recovery_command_access.md) | Factory recovery analysis and physical comparisons; separate selection and protection behaviour. |
+| Black ICE Flash Write Qualification Addendum v0.1 | [blackice_flash_write_qualification.md](specs/blackice_flash_write_qualification.md) | Normal-mode user flash programming, erase, restoration and persistence measurements. |
+| Black ICE Recovery Sector Write Qualification Addendum v0.1 | [blackice_recovery_sector_write_qualification.md](specs/blackice_recovery_sector_write_qualification.md) | Normal-mode recovery-sector write qualification and policy boundaries. |
+| Settings Sector Qualification Addendum v0.3 (superseding earlier revisions) | [settings_sector_qualification.md](specs/settings_sector_qualification.md) | Three-sector hardware qualification on both specimens, proposed A/B records, privacy and consent policy, and normative terminal-error versus unknown-completion handling. |
+| OMOS settings rollback note (draft v2) | [settings_rollback_workflow.md](specs/settings_rollback_workflow.md) | The owner's workflow for going back to an earlier build and for failed saves. |
+| Recovery Installation Policy Addendum v0.2 | [recovery_installation_policy.md](specs/recovery_installation_policy.md) | Project owner’s deployment policy separating normal-mode bundled installation and explicit personal-backup recovery restoration from physical recovery operations. |
+| OMOS Recovery Firmware and Payload Specification v0.4 | [recovery_firmware_and_payload.md](specs/recovery_firmware_and_payload.md) | Two recovery artifacts, legacy compatibility, later recovery installation results, `recovery.cfg`, explicit reset behaviour, integrated release package, and user-owned backup recovery-only restoration in OMOSflash. |
+| OMOS settings envelope format and EEPROM backup design (drafts) | not published: OMOS implements and documents them in [docs/settings_format.md](../settings_format.md) and decisions 48-50 | The settings envelope and the EEPROM backup's consent, carry-forward and removal rules. |
+| Xenium OMOS Research Checkpoint v0.17 and earlier checkpoints | not published: private research record, summarised in [FINDINGS.md](specs/FINDINGS.md) | Consolidated experimental record through the 2 MiB loader tests, with open questions identified. |
 
-Earlier drafts are part of the research history, but newer requirements supersede incompatible decisions. The implementation agents should preserve the provenance of individual concepts when specifications are updated.
+The research checkpoints, test logs, diagnostics and their sources, session briefs and working notes remain private research records. Earlier drafts are part of the research history, but newer requirements supersede incompatible decisions. The implementation work should preserve the provenance of individual concepts when specifications are updated.
 
 ## 7. Attribution in source and releases
 

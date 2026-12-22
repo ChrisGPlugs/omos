@@ -31,6 +31,9 @@ patterns=(
 # The three public provenance documents in docs/research/.
 public_research=(docs/research/PROVENANCE.md docs/research/XENIUM_OPENXENIUM_PROVENANCE.md
                  docs/research/EEPROM_HDD_LIBRARIES_PROVENANCE.md)
+# The published specifications (CC BY 4.0, decision 60): Markdown files and the licence directly in docs/research/specs/.
+# They are exempt from the docs/research/ pattern only; every other check still applies to them.
+public_specs='^docs/research/specs/([A-Za-z0-9_]+\.md|LICENSE)$'
 
 allow=()
 if [[ -f "$top/tools/hooks/allowlist" ]]; then
@@ -70,6 +73,7 @@ while IFS= read -r -d '' path; do
     for p in "${public_research[@]}"; do [[ "$path" == "$p" ]] && public=1; done
     if ! allowed "$path" && (( ! public )); then
         for re in "${patterns[@]}"; do
+            [[ "$re" == '(^|/)docs/research/' && "$path" =~ $public_specs ]] && continue
             if [[ "$path" =~ $re ]]; then refuse "$path" "matches the private-file pattern $re"; break; fi
         done
         size=$(git cat-file -s ":$path")

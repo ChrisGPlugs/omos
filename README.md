@@ -44,6 +44,7 @@ specifications build on that knowledge. For details, evidence boundaries and ups
 
 OMOS is licensed under GPL-2.0-or-later. Third-party code keeps its own licence; see
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+The code is GPL-2.0-or-later; the research specifications in [`docs/research/specs/`](docs/research/specs/) are CC BY 4.0.
 
 ## Layout
 

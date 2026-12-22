@@ -8,8 +8,9 @@ private archives (Config Magic, XeniumOS material, research bundles), the recove
 run evidence (`out/`, `logs/`: EEPROM images, flash images, logs with serial numbers).
 
 - **`.gitignore`** ignores those patterns, the local research folders (`docs/research/`, `xenium research/`,
-  `xenium_*/`) and run output. Only three files in `docs/research/` are public: `PROVENANCE.md`,
-  `XENIUM_OPENXENIUM_PROVENANCE.md` and `EEPROM_HDD_LIBRARIES_PROVENANCE.md`.
+  `xenium_*/`) and run output. Public in `docs/research/`: three files, `PROVENANCE.md`,
+  `XENIUM_OPENXENIUM_PROVENANCE.md` and `EEPROM_HDD_LIBRARIES_PROVENANCE.md`, and the published specifications in
+  `docs/research/specs/` (CC BY 4.0, decision 60; the hook accepts only Markdown files and `LICENSE` there).
 - **`tools/hooks/pre-commit`** refuses a commit that stages a file matching the same patterns (even one forced with
   `git add -f`), a file over 1 MiB, or a file whose SHA-256 is on the private deny-list. It names the file and the
   reason, never the contents. It also warns, without refusing, when a file the commit adds is source or a document

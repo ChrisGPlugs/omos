@@ -344,7 +344,7 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     files over 1 MiB and files whose SHA-256 is on a private deny-list kept outside the repository
     (`OMOS_HYGIENE_DENYLIST`). `docs/research/` stays private except three provenance documents (`PROVENANCE.md`,
     `XENIUM_OPENXENIUM_PROVENANCE.md`, `EEPROM_HDD_LIBRARIES_PROVENANCE.md`). The allow-list holds only OMOS's own
-    flash images under `releases/`.
+    flash images under `releases/`. Widened by decision 60: the published specifications in `docs/research/specs/`.
     - **History scan, 2026-12-21** (every branch and tag, 122 commits, 537 blobs; no deny-list was given): no binary
       but the manager's two logo PNGs, no blob over 512 KiB, no 256-byte or EEPROM-sized blob, no log or text file
       with a serial-like number, and nothing ever committed under `docs/research/`, `xenium research/` or `xenium_*/`.
@@ -401,7 +401,8 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
 
 ## The provenance documents (2026-12-21)
 
-55. **The research provenance is public in `docs/research/`, the only tracked files there.**
+55. **The research provenance is public in `docs/research/`, the only tracked files there.** (Widened by decision 60:
+    the specifications in `docs/research/specs/` are public too.)
     - **Why:** OMOS should say where its ideas and facts came from and thank the people behind them before it is
       published; the relicence (decision 54) and the libraries' specification/implementation separation (L30)
       are what the documents point to.
@@ -514,3 +515,33 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
       - The helpers `omos_xemu.py`, `omos_pad.py`, `omos_media.py` and `omos_test_images.py` became sections of `harness.py`
         (`harness.py xemu|media|images`).
       - `tests/titles/eepromhw` and `hddhw` moved to `tests/hardware/` (run by hand only, hardware checklist items 7 and 8).
+
+## Publishing the research specifications (2026-12-22)
+
+60. **The final Xenium research specifications are public in `docs/research/specs/` under CC BY 4.0; the research
+    record stays private** (owner, 2026-12-22: final conclusions and implementation specifications only; no
+    checkpoints, logs, session briefs or agent handoffs).
+    - **Published, renamed without version numbers (each keeps its version inside):** the implementation
+      specification v0.1 (`implementation_specification.md`), the recovery command-access addendum v0.1
+      (`recovery_command_access.md`; from the newest copy of v0.1, the one in checkpoint v0.17, which adds the operator's
+      confirmation that the chip was unplugged to change the switch), the Black ICE flash write and recovery-sector
+      write addenda v0.1, the settings-sector addendum v0.3, the settings rollback note (draft v2), the recovery
+      firmware and payload specification v0.4 and the recovery installation policy v0.2 (the newest versions; none
+      newer than the brief listed). New: `FINDINGS.md` (the conclusions, measured versus proposed), `README.md`
+      (reading order, licence, how to credit) and `LICENSE` (the CC BY 4.0 legal code).
+    - **Review edits** (each file's status block lists its own): a status block on every file (what it is, the
+      specimens, the implementation status, the flash warning); the factory recovery loader described by its interface
+      only (code addresses, allocator internals and its fill byte removed); the original firmware's configuration key
+      names and the specimens' fill byte removed; references to checkpoints and the prototype marked "private research
+      record"; the implementation specification no longer called an agent handoff. No EEPROM contents, keys, serials,
+      dump contents, home paths or the master password were found; image hashes (CRC32, SHA-256) stay.
+    - **Not published, covered by the repository:** the settings envelope format draft (`docs/settings_format.md`) and
+      the EEPROM backup design draft (`docs/settings_format.md`, the README, decisions 48-50).
+    - **Not published, private research record:** the research checkpoints (v0.1-v0.17) and everything in them, test
+      logs, diagnostics and their sources, session briefs, handoffs, the Xenium driver plan, superseded versions, and
+      the preview provenance drafts. **Candidates awaiting the owner's answer:** the xemu Xenium profiles report and the
+      OMOS Xenium driver report.
+    - **Repository rules follow** (decisions 52 and 55 widened): `.gitignore` tracks `docs/research/specs/`;
+      `tools/hooks/pre-commit` accepts only Markdown files and `LICENSE` directly in it, and applies every other check
+      to them; `docs/repo_hygiene.md`, the README and `THIRD_PARTY_NOTICES.md` say the code is GPL-2.0-or-later and
+      the specifications CC BY 4.0. `XENIUM_OPENXENIUM_PROVENANCE.md` (0.4) links each published document in section 6.

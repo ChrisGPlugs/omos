@@ -9,6 +9,9 @@ header now, and what it can become when OMOS is relicensed.
 (`tools/omos_*_test.py`, the xemu helpers, `tests/titles/m1_test`), add the new test files, and follow `eepromhw` and `hddhw` to
 `tests/hardware/`. Every new file is written for OMOS under GPL-2.0-or-later; the summary below still counts the files of 2026-12-21.
 
+**Updated 2026-12-22 for the published research specifications (decision 60):** the eleven files in
+`docs/research/specs/` are CC BY 4.0 (ten written for OMOS's research, and the Creative Commons legal code).
+
 **Since decision 54 (2026-12-21) OMOS is GPL-2.0-or-later.** The sections below record the state the relicence
 started from (all MIT); the file table and `inventory.csv` show each file's licence after it. The same rows, with first and last commit, commit count
 and authors, are in [`inventory.csv`](inventory.csv). Decision 53 in [`../decisions.md`](../decisions.md) records this
@@ -167,7 +170,18 @@ Confirmed by the owner (2026-12-21): `pc-assembly-disassembly.txt` and `verified
 | `docs/repo_hygiene.md` | GPL-2.0-or-later | written for OMOS |  |
 | `docs/research/EEPROM_HDD_LIBRARIES_PROVENANCE.md` | GPL-2.0-or-later | written for OMOS (the owner, AI-assisted) | provenance; Draft 1.4 of 2026-12-21 |
 | `docs/research/PROVENANCE.md` | GPL-2.0-or-later | written for OMOS | provenance index (decision 55) |
-| `docs/research/XENIUM_OPENXENIUM_PROVENANCE.md` | GPL-2.0-or-later | written for OMOS (the owner, AI-assisted) | provenance; version 0.3 of 2026-12-21 |
+| `docs/research/XENIUM_OPENXENIUM_PROVENANCE.md` | GPL-2.0-or-later | written for OMOS (the owner, AI-assisted) | provenance; version 0.3 of 2026-12-21; 0.4 of 2026-12-22 links the published specifications (decision 60) |
+| `docs/research/specs/FINDINGS.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
+| `docs/research/specs/LICENSE` | CC BY 4.0 legal code | Creative Commons, verbatim | the licence of docs/research/specs/ (decision 60) |
+| `docs/research/specs/README.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
+| `docs/research/specs/blackice_flash_write_qualification.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
+| `docs/research/specs/blackice_recovery_sector_write_qualification.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
+| `docs/research/specs/implementation_specification.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
+| `docs/research/specs/recovery_command_access.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
+| `docs/research/specs/recovery_firmware_and_payload.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
+| `docs/research/specs/recovery_installation_policy.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
+| `docs/research/specs/settings_rollback_workflow.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
+| `docs/research/specs/settings_sector_qualification.md` | CC-BY-4.0 | written for OMOS research | published research specification (decision 60) |
 | `docs/settings_format.md` | GPL-2.0-or-later | written for OMOS |  |
 | `docs/testing.md` | GPL-2.0-or-later | written for OMOS | testing notes (decision 57) |
 | `docs/testing_audit.md` | GPL-2.0-or-later | written for OMOS | decision 59 |

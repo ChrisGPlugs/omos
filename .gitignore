@@ -5,8 +5,9 @@ out/
 *.iso
 __pycache__/
 # Local research, kept out of the repository (the specifications stay local until the maintainer says otherwise).
-# Only the three provenance documents below are public.
+# Only the published specifications (docs/research/specs/, CC BY 4.0) and the three provenance documents below are public.
 docs/research/*
+!docs/research/specs/
 !docs/research/PROVENANCE.md
 !docs/research/XENIUM_OPENXENIUM_PROVENANCE.md
 !docs/research/EEPROM_HDD_LIBRARIES_PROVENANCE.md

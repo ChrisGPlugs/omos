@@ -4,6 +4,7 @@
 
 OMOS is licensed under GPL-2.0-or-later ([`LICENSE`](LICENSE)). Code from other projects keeps its own licence and
 notices, listed here. The file-by-file record is [`docs/licensing/inventory.md`](docs/licensing/inventory.md).
+The code is GPL-2.0-or-later; the research specifications in [`docs/research/specs/`](docs/research/specs/) are CC BY 4.0 ([their licence](docs/research/specs/LICENSE)).
 
 ## 1. Code included
 
