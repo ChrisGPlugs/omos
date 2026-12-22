@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: 2026 OMOS contributors
+# Paths (shell globs, from the repository's top) that tools/hooks/pre-commit lets through although they match a
+# private-file pattern or are over 1 MiB. Keep it to OMOS's own build outputs; see docs/repo_hygiene.md.
+releases/omos_xenium_2mb_v*.bin
+releases/omos_aladdin_1mb_v*.bin

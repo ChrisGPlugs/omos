@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: 2026 OMOS contributors
+#
+# OMOS's pre-commit hook (docs/repo_hygiene.md). Install once per clone:  git config core.hooksPath tools/hooks
+#
+# Refuses a commit that stages
+#   - a file the private-file patterns match (dumps, images, archives, research and recovery folders, evidence),
+#     even when it was forced past .gitignore with git add -f;
+#   - a file over 1 MiB;
+#   - a file whose SHA-256 is on the private deny-list: a text file outside the repository, one SHA-256 per line
+#     (# starts a comment), named by OMOS_HYGIENE_DENYLIST. Without it that check is skipped.
+# Paths on tools/hooks/allowlist (shell globs) pass the first two checks, never the third. It also warns, without
+# refusing, when a file the commit adds is source or a document with no SPDX-License-Identifier line.
+# It names the files it refuses and why, never their contents. Bypass only with the maintainer's yes: git commit --no-verify.
+set -euo pipefail
+
+top=$(git rev-parse --show-toplevel)
+max_bytes=$((1024 * 1024))
+
+# Private-file patterns, matched against the whole path (case ignored). Keep in step with .gitignore.
+patterns=(
+    '\.(bin|rom|eep|dump|dmp|raw)$'
+    '\.(img|qcow2|vhd|xiso|iso)$'
+    '\.(zip|7z|rar|tar|tgz)$' '\.tar\.[^/]+$'
+    '(^|/)mcpx[^/]*$'
+    '(^|/)docs/research/' '(^|/)xenium research/' '^xenium_[^/]*/'
+    'recovery[^/]*/' '_analysis(/|\.)' '(^|/)Research checkpoints/'
+    '(^|/)out/' '(^|/)logs/' '\.pid$'
+)
+# The three public provenance documents in docs/research/.
+public_research=(docs/research/PROVENANCE.md docs/research/XENIUM_OPENXENIUM_PROVENANCE.md
+                 docs/research/EEPROM_HDD_LIBRARIES_PROVENANCE.md)
+
+allow=()
+if [[ -f "$top/tools/hooks/allowlist" ]]; then
+    while IFS= read -r line; do
+        line="${line%%#*}"; line="${line#"${line%%[![:space:]]*}"}"; line="${line%"${line##*[![:space:]]}"}"
+        [[ -n "$line" ]] && allow+=("$line")
+    done < "$top/tools/hooks/allowlist"
+fi
+
+declare -A deny=()
+if [[ -n "${OMOS_HYGIENE_DENYLIST:-}" ]]; then
+    if [[ -r "$OMOS_HYGIENE_DENYLIST" ]]; then
+        while IFS= read -r line; do
+            line="${line%%#*}"; line="${line//[[:space:]]/}"; line="${line,,}"
+            [[ "$line" =~ ^[0-9a-f]{64}$ ]] && deny["$line"]=1
+        done < "$OMOS_HYGIENE_DENYLIST"
+    else
+        echo "pre-commit: OMOS_HYGIENE_DENYLIST is set but cannot be read; the deny-list check is skipped" >&2
+    fi
+fi
+
+allowed() {
+    local p=$1 g
+    for g in "${allow[@]}"; do
+        # shellcheck disable=SC2053
+        [[ "$p" == $g ]] && return 0
+    done
+    return 1
+}
+
+refused=0
+refuse() { echo "pre-commit: refused $1: $2" >&2; refused=1; }
+
+shopt -s nocasematch
+while IFS= read -r -d '' path; do
+    public=0
+    for p in "${public_research[@]}"; do [[ "$path" == "$p" ]] && public=1; done
+    if ! allowed "$path" && (( ! public )); then
+        for re in "${patterns[@]}"; do
+            if [[ "$path" =~ $re ]]; then refuse "$path" "matches the private-file pattern $re"; break; fi
+        done
+        size=$(git cat-file -s ":$path")
+        (( size > max_bytes )) && refuse "$path" "$size bytes, over 1 MiB and not on tools/hooks/allowlist"
+    fi
+    if (( ${#deny[@]} )); then
+        sum=$(git cat-file blob ":$path" | sha256sum | cut -d' ' -f1)
+        [[ -n "${deny[$sum]:-}" ]] && refuse "$path" "its SHA-256 is on the private deny-list"
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+# Warns (does not refuse) when a file this commit adds is source or a document without an SPDX-License-Identifier
+# line in its first 10 lines (OMOS's own: GPL-2.0-or-later; see THIRD_PARTY_NOTICES.md for others').
+while IFS= read -r -d '' path; do
+    [[ "$path" =~ \.(c|cc|cpp|h|hpp|inc|S|s|ld|py|sh|mk|md)$|(^|/)Makefile$|(^|/)tools/hooks/[^/]+$ ]] || continue
+    first=$(git cat-file blob ":$path" | head -n 10 || true)
+    if [[ "$first" != *SPDX-License-Identifier:* ]]; then
+        echo "pre-commit: warning: $path has no SPDX-License-Identifier line (OMOS's files: GPL-2.0-or-later)" >&2
+    fi
+done < <(git diff --cached --name-only --diff-filter=A -z)
+
+if (( refused )); then
+    echo "pre-commit: unstage those files (git restore --staged <path>); see docs/repo_hygiene.md" >&2
+    exit 1
+fi
+exit 0

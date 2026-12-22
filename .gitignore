@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: 2026 OMOS contributors
+build/
+out/
+*.iso
+__pycache__/
+# Local research, kept out of the repository (the specifications stay local until the maintainer says otherwise).
+# Only the three provenance documents below are public.
+docs/research/*
+!docs/research/PROVENANCE.md
+!docs/research/XENIUM_OPENXENIUM_PROVENANCE.md
+!docs/research/EEPROM_HDD_LIBRARIES_PROVENANCE.md
+xenium research/
+/xenium_*/
+
+# Repository hygiene (docs/repo_hygiene.md). tools/hooks/pre-commit refuses the same patterns, and anything over
+# 1 MiB not on tools/hooks/allowlist, even when forced with git add -f.
+# Binary images: ROM, BIOS, MCPX, flash, EEPROM and hard disk dumps, recovery images. None is tracked; the OMOS
+# flash images the hand-off builds are the only allowed .bin files, and only under releases/.
+*.bin
+*.BIN
+*.rom
+*.ROM
+*.eep
+*.dump
+*.dmp
+*.raw
+!/releases/omos_xenium_2mb_v*.bin
+!/releases/omos_aladdin_1mb_v*.bin
+# Memory-unit, hard disk and virtual disk images.
+*.img
+*.IMG
+*.qcow2
+*.vhd
+*.xiso
+# Private archives (ConfigMagic, recovery packages, research bundles). None is allowed in the repository.
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.*
+*.tgz
+# Recovery work and its analysis outputs, wherever they land.
+*recovery*/
+*_analysis/
+*_analysis.*
+Research checkpoints/
+# Evidence folders: the suites' and the hand-off's output (out/, ignored above) holds EEPROM images, flash images and
+# logs with serial numbers; so do xemu run folders.
+logs/
+*.pid
