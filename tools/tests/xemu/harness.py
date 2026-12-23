@@ -512,7 +512,7 @@ the buttons: A B X Y WHITE BLACK BACK START LT RT UP DOWN LEFT RIGHT):
                   (shot: reads a 640 x 480 surface from guest memory, so a 720p frame comes out scrambled)
   press:B[:N]     press button B (N times);  down:B / up:B  hold it / let go
   mem:NAME:ADDRESS:SIZE  save guest physical memory as OUT_DIR/NAME.bin
-  reset           a system reset (QMP system_reset: what xemu does for the SMC's reset and power cycle alike)
+  reset           the console's own reset, asked of the SMC over the SMBus as a kernel does: the chip keeps its bank (Qmp.warm_reset)
   sigstop         stop xemu's process (SIGSTOP): every thread waits, as when xemu freezes; test_harness.py checks the diagnosis with it
 --chip aladdin boots IMAGE (1 MiB) in the fork's modchip-aladdin device (the 1 MB Aladdin, OMOS docs/aladdin.md) instead of the Xenium; --chip-prop
 KEY=VALUE sets one of its properties (wp=off, tbl=off, pad-bt=on, ...). --hold B holds button B from before power-on (until an up:B step). --usb-storage IMAGE plugs a raw memory unit image (harness.py media unit) into
@@ -548,6 +548,7 @@ class Qmp:
                     raise TimeoutError("xemu's QMP socket never opened")
                 time.sleep(0.2)
         self.f = self.sock.makefile("rw")
+        self.resets = 0  # RESET events seen so far
         self.f.readline()
         self.cmd("qmp_capabilities")
 
@@ -566,6 +567,8 @@ class Qmp:
             if not line:
                 raise TimeoutError("xemu closed QMP")
             r = json.loads(line)
+            if r.get("event") == "RESET":
+                self.resets += 1
             if ("return" in r or "error" in r) and r.get("id", ident) == ident:
                 return r
 
@@ -581,6 +584,23 @@ class Qmp:
 
     def hmp(self, line):
         return self.cmd("human-monitor-command", **{"command-line": line}).get("return", "")
+
+    def warm_reset(self):
+        """The SMC's reset (its register 2 = 1, SMBus address 0x10), through the SMBus controller's ports at 0xC000. Not QMP's system_reset:
+        ResEmu-X takes a reset from the host for a power cycle, which clears the chip's bank. The guest is stopped meanwhile, so its own SMBus
+        cycles do not mix in."""
+        before = self.resets
+        self.cmd("stop")
+        # The device's address (write), its register, the value, then the start of a byte-data cycle.
+        for port, value in ((0xC004, 0x20), (0xC008, 0x02), (0xC006, 0x01), (0xC002, 0x0A)):
+            self.hmp(f"o /b {port:#x} {value:#x}")
+        deadline = time.time() + 10
+        while self.resets == before:
+            if time.time() > deadline:
+                raise RuntimeError("the SMC's reset did not reset the machine")
+            time.sleep(0.05)
+            self.cmd("query-status")  # reads the events that came before its answer
+        self.cmd("cont")
 
     def words(self, address, count):
         """count 32-bit words of guest physical memory. Raises Unreadable when the monitor does not give them (it answers "Cannot access
@@ -782,7 +802,7 @@ def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
                     break
                 time.sleep(0.1)
         elif kind == "reset":
-            q.cmd("system_reset")
+            q.warm_reset()
         elif kind == "sigstop":
             p.send_signal(signal.SIGSTOP)
         elif kind in ("down", "up"):
@@ -834,10 +854,12 @@ def xemu_main(argv=None):
     a = ap.parse_args(argv)
     image, out = os.path.abspath(a.image), os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
+    # xemu runs on a copy: ResEmu-X writes a flash the guest changed back to its rom-path, and cases share their start images.
+    rom = shutil.copyfile(image, os.path.join(out, "start_image.bin"))
     sock = f"/tmp/omos-qmp-{os.getpid()}.sock"  # Unix socket paths are limited to 107 characters
     with open(os.path.join(out, "xemu.toml"), "w") as f:
         f.write("[general]\nshow_welcome = false\nskip_boot_anim = true\n\n[display.window]\nvsync = false\n\n"
-                f"[sys]\nmem_limit = '{a.mem}'\n" + ("avpack = 'hdtv'\n" if a.hd else "") + f"\n[sys.files]\nbootrom_path = ''\nflashrom_path = '{image}'\n"
+                f"[sys]\nmem_limit = '{a.mem}'\n" + ("avpack = 'hdtv'\n" if a.hd else "") + f"\n[sys.files]\nbootrom_path = ''\nflashrom_path = '{rom}'\n"
                 f"eeprom_path = '{os.path.join(out, 'eeprom.bin')}'\nhdd_path = '{os.path.abspath(a.hdd) if a.hdd else ''}'\n"
                 f"dvd_path = '{os.path.abspath(a.dvd) if a.dvd else ''}'\n"
                 + (binding_toml() if a.steps or a.hold else ""))
@@ -854,7 +876,7 @@ def xemu_main(argv=None):
         props = [prop for prop in props if not prop.startswith("genuine=")] + [f"profile={profile}"]
     state_profile = profile if a.chip == "xenium" else ""
     cmd = ["stdbuf", "-o0", "-e0", os.path.abspath(a.xemu), "-config_path", os.path.join(out, "xemu.toml"),
-           "-qmp", f"unix:{sock},server,nowait", "-device", f"modchip-{a.chip},rom-path={image}" + (f",tsop-path={os.path.abspath(a.tsop)}" if a.tsop else "")
+           "-qmp", f"unix:{sock},server,nowait", "-device", f"modchip-{a.chip},rom-path={rom}" + (f",tsop-path={os.path.abspath(a.tsop)}" if a.tsop else "")
            + "".join("," + prop for prop in props)]
     cmd += a.xemu_arg
     if a.serial:
@@ -917,6 +939,7 @@ def xemu_main(argv=None):
                 p.kill()
                 p.wait(10)
         log.close()
+        os.remove(rom)
         if os.path.exists(sock):
             os.remove(sock)
     with open(os.path.join(out, "state.json"), "w") as f:

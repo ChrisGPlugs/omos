@@ -12,6 +12,7 @@ Cases (xemu profile):
                QMP answering and give a guest verdict, never "xemu froze"
   xemu_freeze  xemu's process is stopped (SIGSTOP: every thread waits, as in a real freeze) and the next screenshot gets no answer: the
                diagnosis must find QMP silent and say "xemu froze"
+  start_image  a run that saves settings to the flash leaves its start image as it was: cases share start images
   baseline     the stock serial OXOS in the boot bank (no FLASHBOOT), no title: the splash, then OXOS's own No HDD error (9), and no Xenium
                bank write (the FLASHBOOT hand-over is OMOS's kernel's, test_boot.py)
 Output: DIR/xemu/<case>/ and DIR/summary.txt; exit status 0 when every case passed.
@@ -21,6 +22,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H  # noqa: E402
 from test_boot import image  # noqa: E402
+from test_settings import RENAME  # noqa: E402
 
 STEPS = {"guest_hang": ["until:READY@120", "until:THIS TEXT NEVER COMES@10"], "xemu_freeze": ["until:READY@120", "sigstop", "shot:frozen"]}
 
@@ -37,6 +39,15 @@ def diagnosis_case(case):
     return fn
 
 
+def start_image(ctx, profile, where):
+    start = image(ctx, "xenium", "a")
+    before = open(start, "rb").read()
+    run = H.boot(start, where, H.LIST_START + RENAME, profile, timeout=300)
+    saves = run.serial.count("settings saved (")
+    same = open(start, "rb").read() == before
+    return run.rc == 0 and saves == 2 and same, f"exit {run.rc}, {saves} saves, start image {'unchanged' if same else 'CHANGED'}"
+
+
 def baseline(ctx, profile, where):
     run = H.boot(image(ctx, "xenium", "stock"), where, H.ERROR_STEPS, profile, kernel_map=os.path.dirname(H.STOCK_SERIAL), timeout=300)
     if run.rc or "error" in run.state:
@@ -51,6 +62,7 @@ def baseline(ctx, profile, where):
 
 CASES = [H.Case("guest_hang", diagnosis_case("guest_hang"), full=("xemu",), retry=False),
          H.Case("xemu_freeze", diagnosis_case("xemu_freeze"), full=("xemu",), retry=False),
+         H.Case("start_image", start_image, full=("xemu",)),
          H.Case("baseline", baseline, full=("xemu",))]
 
 if __name__ == "__main__":
