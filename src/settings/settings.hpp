@@ -23,6 +23,7 @@ constexpr int NAME_LENGTH = 31;         // characters, without the terminating z
 constexpr int RECORDED_HASH_BYTES = 16; // the first half of a bank's SHA-256, recorded when OMOS (or the packer) wrote it
 constexpr uint16_t MAX_TIMEOUT = 60;    // seconds
 constexpr uint16_t DEFAULT_TIMEOUT = 5;
+constexpr int WRITER_LENGTH = 12;       // a later format's field naming the OMOS that wrote it ("0.3.0"); 0 in version 1
 
 // The Xenium's envelope (docs/settings_format.md): offsets inside a 16 KiB slot, little-endian.
 constexpr uint32_t ENVELOPE_MAGIC = 0x45534D4F;  // "OMSE"
@@ -101,6 +102,12 @@ struct Loaded {
     // A slot holding a whole copy in a newer OMOS's format: its version, else 0. Its settings cannot be read, so the
     // settings above may be out of date; nothing is saved over it (NEWER_SETTINGS) and nothing auto-boots.
     uint16_t newerA = 0, newerB = 0;
+    // What such a copy says in the fields every later format keeps (docs/settings_format.md, "A newer version"): the OMOS that wrote it
+    // ("" when it does not say), its bank layout, and the slots with the unfinished mark (bit 0: slot 3).
+    std::array<char, WRITER_LENGTH + 1> newerWriter{};
+    bool newerLayoutKnown = false;
+    uint8_t newerLayout = 0, newerUnfinished = 0;
+    [[nodiscard]] bool Newer() const { return newerA != 0 || newerB != 0; }
     // The EEPROM backup (envelope chips only).
     bool backup = false;          // the copy taken holds one (its CRC matched); backupImage has its bytes
     Backup backupImage{};         // never shown or logged
@@ -110,13 +117,17 @@ struct Loaded {
     bool backupResidual = false;
 };
 [[nodiscard]] chip::Result Load(chip::Chip &chip, Loaded *loaded);
+// The settings to work with: Loaded::settings, but with a newer OMOS's copy on the chip only what that copy says for certain (its bank
+// layout when known, its unfinished marks): an older copy's names, hashes and auto-boot bank may be out of date.
+[[nodiscard]] Settings Usable(const Loaded &loaded);
 // Writes settings as a new copy (sequence = the newest good copy's + 1) into the slot not holding that copy (A when neither
 // is good): erase its sectors, program all but the commit byte, verify, commit, verify the whole copy. The other slot is
 // never touched. A target slot holding another firmware's data is refused (FOREIGN_DATA) unless replaceForeign: the
 // owner agreed to replace it. *written gets the slot used. The newest good copy's EEPROM backup, if any, goes into the new
 // copy byte for byte; with conflicting backups (Loaded::backupConflict) nothing is written (BACKUP_CONFLICT): only
 // RemoveBackup may end that. With a newer OMOS's copy in either slot nothing is written (NEWER_SETTINGS), here and in
-// StoreBackup and RemoveBackup, unless replaceNewer: the owner agreed to reset the settings (the flash tool).
+// StoreBackup and RemoveBackup, unless replaceNewer: the owner agreed to reset the settings. Then the
+// copy goes into a slot without a newer copy (A when both have one) and carries no backup; install::ResetSettings erases the other slot.
 [[nodiscard]] chip::Result Save(chip::Chip &chip, const Settings &settings, uint32_t *written = nullptr, bool replaceForeign = false,
                                 bool replaceNewer = false);
 

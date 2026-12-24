@@ -30,6 +30,7 @@
 #include "../../src/eeprom/service.hpp"
 #include "../../src/files/files.hpp"
 #include "../../src/hdd_security/console/adapter.hpp"
+#include "../../src/install/install.hpp"
 #include "../../src/report/report.hpp"
 #include "../../src/facts/facts.hpp"
 #include "screen.hpp"
@@ -154,7 +155,7 @@ std::function<void(bank_change::Consent)> changeWithConsent;  // REPLACE_FOR_CHA
 
 constexpr char UNFINISHED_HELP[] = "its last change did not finish: write it again or erase it";
 constexpr char NEWER_SETTINGS_HELP[] =
-    "the chip's settings are from a newer omos, which this one does not overwrite. use that omos, or reset the settings with the omos flash tool";
+    "the settings of a newer omos are kept, so this omos cannot save changes or change banks. use the newer omos, or restart and choose to reset them";
 
 void Ask(Pending what, const std::string &question, const std::string &detail, const char *confirm = "YES", bool warning = false)
 {
@@ -193,6 +194,17 @@ bool BackupUsable()
     return usable;
 }
 
+// Whether a newer OMOS's settings are on the chip and kept (decision 63): nothing can be saved, so nothing that needs it starts.
+// Says so when they are; what: the change asked for, for the log.
+bool KeepsNewer(const char *what)
+{
+    if (!chipSettings.Newer())
+        return false;
+    std::printf("OMOS: %s refused: the settings of a newer OMOS are kept\n", what);
+    Notice(false, "Not changed", NEWER_SETTINGS_HELP);
+    return true;
+}
+
 // The settings as Load found them, for the information panel and the SETTINGS tab.
 void ShowLoaded(const settings::Loaded &loaded)
 {
@@ -200,6 +212,9 @@ void ShowLoaded(const settings::Loaded &loaded)
     view.backupAlert = false;
     if (!device->SettingsEnvelope()) {
         view.backupLabel.clear();  // the 1 MB Aladdin keeps none (design 7)
+    } else if (loaded.Newer()) {
+        view.backupLabel = "BACKUP UNKNOWN";  // whether the newer settings hold a backup is not known
+        view.backupAlert = true;
     } else if (loaded.backupConflict) {
         view.backupLabel = "BACKUPS CONFLICT";
         view.backupAlert = true;
@@ -213,7 +228,7 @@ void ShowLoaded(const settings::Loaded &loaded)
     } else {
         view.backupLabel = "NO EEPROM BACKUP";
     }
-    view.settingsSource = loaded.source == settings::Source::COPY_A ? "A" : loaded.source == settings::Source::COPY_B ? "B" : "DEFAULTS";
+    view.settingsSource = loaded.Newer() ? "NEWER" : loaded.source == settings::Source::COPY_A ? "A" : loaded.source == settings::Source::COPY_B ? "B" : "DEFAULTS";
     view.settingsGeneration = current.sequence;
     view.settingsWritable = device->SettingsWritable();
     view.settingsSlotsKnown = device->SettingsEnvelope();
@@ -248,7 +263,6 @@ bool SaveSettings(const char *why, bool replaceForeign = false)
         return false;
     }
     if (r == chip::Result::NEWER_SETTINGS) {
-        view.settingsSource = "UNSAVED";
         Notice(false, "Settings not saved", NEWER_SETTINGS_HELP);
         return false;
     }
@@ -491,7 +505,7 @@ void ReloadSettings()
 {
     settings::Loaded loaded;
     if (settings::Load(*device, &loaded) == chip::Result::OK) {
-        current = loaded.settings;
+        current = settings::Usable(loaded);
         ShowLoaded(loaded);
     }
     if (view.reportRead)
@@ -505,7 +519,9 @@ std::vector<int> EepromActions()
     if (device == nullptr || !device->SettingsWritable())
         return actions;  // a build with settings saving off: the EEPROM is only reported
     if (device->SettingsEnvelope()) {
-        if (chipSettings.backupConflict) {
+        if (chipSettings.Newer()) {
+            // The modchip's backup belongs to the newer OMOS: only a copy to the hard disk is offered.
+        } else if (chipSettings.backupConflict) {
             actions.push_back(screen::EEPROM_REMOVE_BOTH);
         } else {
             actions.push_back(screen::EEPROM_STORE);
@@ -872,6 +888,8 @@ void OpenTool(int tool)
 {
     uint8_t slot = Selected().slot;
     char text[80];
+    if ((tool == screen::TOOL_WRITE || tool == screen::TOOL_COPY || tool == screen::TOOL_ERASE) && KeepsNewer(screen::ToolName(tool)))
+        return;
     switch (tool) {
     case screen::TOOL_WRITE:
         OpenBrowser(slot);
@@ -911,6 +929,8 @@ void OpenTool(int tool)
 
 void OpenKeyboard()
 {
+    if (KeepsNewer("RENAME"))
+        return;
     view.editText = settings::NameOf(current, Selected().slot);
     view.keyRow = 0;
     view.keyColumn = 0;
@@ -964,6 +984,84 @@ void KeyboardPress(Button button)
         view.keyColumn = std::min(view.keyColumn / 5, 2) * 5;
 }
 
+// --- The settings of a newer OMOS (decision 63)
+
+// The owner's choice at every start with such settings on the chip: keep them (the first answer), or, asked again, reset them.
+enum class NewerStep : uint8_t { KEEP_OR_RESET, SURE };
+NewerStep newerStep = NewerStep::KEEP_OR_RESET;
+
+void Choice(const std::string &question, const std::string &detail, std::vector<std::string> answers)
+{
+    view.mode = screen::Mode::CHOICE;
+    view.question = question;
+    view.detail = detail;
+    view.answers = std::move(answers);
+    view.answer = 0;
+}
+
+void AskNewer()
+{
+    newerStep = NewerStep::KEEP_OR_RESET;
+    std::string by = chipSettings.newerWriter[0] ? std::string("omos ") + chipSettings.newerWriter.data()
+                                                 : "a newer omos (settings format " + std::to_string(std::max(chipSettings.newerA, chipSettings.newerB)) + ")";
+    std::printf("OMOS: settings: saved by %s: asking\n", by.c_str());
+    std::vector<std::string> answers = {"KEEP THEM"};
+    if (device->SettingsWritable())
+        answers.push_back("RESET THE SETTINGS");
+    Choice("Settings from a newer OMOS",
+           "the settings on this chip were saved by " + by + ". this is omos " + VERSION +
+               ", which cannot read them. keep them: banks still boot, but no setting or bank can be changed here, and auto-boot is off.",
+           std::move(answers));
+}
+
+void AskNewerReset()
+{
+    newerStep = NewerStep::SURE;
+    std::printf("OMOS: settings: reset: asking again\n");
+    std::string lost = "this loses the bank names, auto-boot and every other setting.";
+    if (device->SettingsEnvelope())
+        lost += " an eeprom backup stored in them is lost too: first save this console's eeprom to the hard disk (eeprom tab, x)."
+                " no bank is erased, but a 512 kb or 1 mb bank then shows as 256 kb pieces.";
+    else
+        lost += " the bank is not erased.";
+    Choice("Reset the settings?", lost, {"NO, KEEP THEM", "YES, RESET THE SETTINGS"});
+}
+
+void ResetNewer()
+{
+    device->SetLed(chip::Led::AMBER);
+    chip::Result r = install::ResetSettings(*device, [](const std::string &line) { std::printf("OMOS: %s\n", line.c_str()); }, false, true);
+    device->SetLed(chip::Led::BLUE);
+    std::printf("OMOS: settings reset: %s\n", chip::ResultName(r));
+    ReloadSettings();
+    BuildRows();
+    view.status.clear();
+    if (r == chip::Result::OK)
+        Notice(true, "Settings reset", "no bank was erased");
+    else
+        Notice(false, "The settings were not reset", chip::ResultName(r));
+}
+
+void ChoicePress(Button button)
+{
+    int count = static_cast<int>(view.answers.size());
+    switch (button) {
+    case Button::DPAD_UP: view.answer = (view.answer + count - 1) % count; return;
+    case Button::DPAD_DOWN: view.answer = (view.answer + 1) % count; return;
+    case Button::A: break;
+    case Button::B:
+    case Button::BACK: view.answer = 0; break;  // the safe answer
+    default: return;
+    }
+    view.mode = screen::Mode::LIST;
+    if (view.answer == 0)
+        std::printf("OMOS: settings: the newer OMOS's settings are kept\n");
+    else if (newerStep == NewerStep::KEEP_OR_RESET)
+        AskNewerReset();
+    else
+        ResetNewer();
+}
+
 // --- The list's buttons
 
 void ListPress(Button button)
@@ -995,7 +1093,7 @@ void ListPress(Button button)
         if (!row.tsop && row.unfinished && current.defaultSlot != row.slot) {
             std::printf("OMOS: default bank %u refused: not finished\n", row.slot);
             Notice(false, "This bank is not finished", UNFINISHED_HELP);
-        } else if (!row.tsop) {
+        } else if (!row.tsop && !KeepsNewer("AUTO-BOOT")) {
             current.defaultSlot = current.defaultSlot == row.slot ? 0 : row.slot;
             std::printf("OMOS: default bank %u\n", current.defaultSlot);
             if (SaveSettings("default"))
@@ -1205,6 +1303,7 @@ void Press(Button button)
                 view.mode = screen::Mode::BROWSE;  // a write said no to goes back to the browser
         }
         break;
+    case screen::Mode::CHOICE: ChoicePress(button); break;
     case screen::Mode::NOTICE:
         if (button == Button::A || button == Button::B || button == Button::START || button == Button::BACK)
             view.mode = screen::Mode::LIST;
@@ -1288,16 +1387,18 @@ void StartDevice()
                     geometry.manufacturer, geometry.device, chip::ResultName(flash), geometry.sectorCount);
     settings::Loaded loaded;
     chip::Result r = settings::Load(*device, &loaded);
-    current = loaded.settings;
+    current = settings::Usable(loaded);
     ShowLoaded(loaded);
     std::printf("OMOS: settings %s from %s (A %s, B %s): layout %u default %u timeout %u sequence %lu\n", chip::ResultName(r),
                 view.settingsSource.c_str(), loaded.goodA ? "good" : "bad", loaded.goodB ? "good" : "bad", current.layout, current.defaultSlot,
                 current.timeoutSeconds, static_cast<unsigned long>(current.sequence));
     if (loaded.sameGeneration)
         std::printf("OMOS: settings: two copies with the same generation; copy A used\n");
-    if (loaded.newerA != 0 || loaded.newerB != 0)
+    if (loaded.Newer()) {
         std::printf("OMOS: settings: slot A version %u, slot B version %u from a newer OMOS (0: not); nothing is saved over them\n", loaded.newerA,
                     loaded.newerB);
+        std::printf("OMOS: auto-boot: off, the settings are from a newer OMOS\n");
+    }
     if (loaded.foreignA || loaded.foreignB)
         std::printf("OMOS: settings: slot %s%s%s holds another firmware's data; a save asks first\n", loaded.foreignA ? "A" : "",
                     loaded.foreignA && loaded.foreignB ? " and " : "", loaded.foreignB ? "B" : "");
@@ -1350,13 +1451,14 @@ int main()
     if (device != nullptr)
         BuildRows();
 
+    if (device != nullptr && chipSettings.Newer()) {
+        view.status = "newer omos's settings kept: no changes";
+        AskNewer();
+    }
+
     // The automatic boot: counts down unless a button is pressed (or held from power-on).
     if (device != nullptr && current.defaultSlot != 0) {
-        if (chipSettings.newerA != 0 || chipSettings.newerB != 0) {
-            // The settings read are older than the ones a newer OMOS wrote: the bank they name may have changed since.
-            std::printf("OMOS: auto-boot: off, the settings are from a newer OMOS\n");
-            view.status = "auto-boot off: the settings are from a newer omos";
-        } else if (settings::IsUnfinished(current, current.defaultSlot)) {
+        if (settings::IsUnfinished(current, current.defaultSlot)) {
             std::printf("OMOS: auto-boot: slot %u is not finished\n", current.defaultSlot);
             view.status = "the auto-boot bank is not finished: write it again or erase it";
         } else if (!DefaultBootable()) {
@@ -1410,6 +1512,8 @@ int main()
             if (DetectDevice(Clock::duration::zero())) {
                 StartDevice();
                 BuildRows();
+                if (chipSettings.Newer())
+                    AskNewer();
             }
         }
         // The panel's temperatures, every few seconds (a read is about a millisecond on the SMBus).
@@ -1441,7 +1545,7 @@ int main()
             Notice(false, "Flash driver stopped", "a flash write did not finish: turn the console off at its power button");
         }
         screen::Draw(view);
-        if (device != nullptr && view.mode == screen::Mode::LIST && ScanNext())
+        if (device != nullptr && (view.mode == screen::Mode::LIST || view.mode == screen::Mode::CHOICE) && ScanNext())
             continue;
         if (!ready) {
             std::printf("READY\n");

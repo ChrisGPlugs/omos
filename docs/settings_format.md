@@ -117,9 +117,23 @@ hash that does not match the bank.
 **A newer version** (decision 63, since 0.1.1): so that an older OMOS can recognise settings it does not understand, every later format
 keeps, for a record, the magic, version, size and the CRC-32 of bytes 16 to size - 1; for an envelope, the magic, version, the header
 CRC at 0x3C over 0x0000-0x003B, and the commit byte. A whole copy (its CRC right) with a higher version is never overwritten: every save
-stops with `NEWER_SETTINGS`, no bank is changed and nothing auto-boots, as the older copy OMOS can read may be out of date. Only the
-owner's yes to the flash tool's settings reset replaces it. A torn or damaged one is an ordinary bad copy. OMOS 0.1.0 does not know
-this rule and overwrites it.
+stops with `NEWER_SETTINGS`, no bank is changed and nothing auto-boots, as the older copy OMOS can read may be out of date. Only a
+settings reset, which the manager and the flash tool ask about twice, replaces it. A torn or damaged one is an ordinary bad copy. OMOS
+0.1.0 does not know this rule and overwrites it.
+
+Every later format also keeps these places in the record, which stays at 0x40 of an envelope:
+
+| Record offset | Field | What an older OMOS does with it |
+|---|---|---|
+| 16 | the bank layout | lists the banks by it when it knows the number |
+| 20-31 | the version of the OMOS that wrote the record, as text ("0.3.0"), zero-filled; all zero in format 1 | names it in its message |
+| 256-367 | the slots' hash fields, with the unfinished mark | does not boot a marked bank |
+
+Names, hashes and the auto-boot bank of an older copy beside a newer one are not used.
+
+**The reset of a newer OMOS's settings** writes the defaults to the slot without them (slot A when both hold them) and erases the other slot
+last; the Aladdin erases both sectors, the newer copy last. So a power cut leaves the newer settings or the defaults, never an older copy.
+No EEPROM backup is carried over: one in an older copy may be one the newer OMOS removed.
 
 ## Reading and writing
 

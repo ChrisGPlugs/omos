@@ -24,6 +24,7 @@ enum class Mode : uint8_t {
     BROWSE,       // the file to write into the bank, on the hard disk or a memory unit
     EEPROM_MENU,  // the EEPROM tab's actions (X)
     CONFIRM,      // a question: A yes, B no
+    CHOICE,       // a question with its answers in a list: the first, the safe one, is selected first
     NOTICE,       // a result: A closes it
     KEYBOARD,     // renaming a bank
     WORKING,      // an operation running, with its progress
@@ -120,6 +121,9 @@ struct View {
     std::string confirmLabel = "YES";  // CONFIRM: the A answer's name ("STORE", "REMOVE"...)
     bool warning = false;              // CONFIRM: in the warning dialog (red), for what may lock the hard disk
     bool good = true;        // a NOTICE in the accent, else amber
+    // CHOICE (with question and detail)
+    std::vector<std::string> answers;
+    int answer = 0;
     // KEYBOARD
     std::string editText;
     int keyRow = 0, keyColumn = 0;

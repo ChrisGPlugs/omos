@@ -18,7 +18,7 @@ XODK_TITLE := OMOS
 XODK_TITLE_ID := XO-902
 OMOS_SRC := ../../src
 include ../../src/omos.mk
-XODK_SOURCES := main.cpp banks.cpp screen.cpp $(OMOS_SCREEN_SOURCES) $(OMOS_CONSOLE_SOURCES) $(OMOS_LIBRARY_CONSOLE_SOURCES) $(OMOS_VERSION_SOURCE)
+XODK_SOURCES := main.cpp banks.cpp screen.cpp $(OMOS_SCREEN_SOURCES) $(OMOS_CONSOLE_SOURCES) $(OMOS_INSTALL_SOURCES) $(OMOS_LIBRARY_CONSOLE_SOURCES) $(OMOS_VERSION_SOURCE)
 include $(XODK_SDK)/xodk.mk
 # XODK's build reads header dependencies only for objects under build/bin/objects, and the shared library's objects land
 # beside it (build/bin/src): rebuild them whenever any OMOS header changes, or they keep an old class layout.

@@ -591,9 +591,17 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     - **Tests:** a power cut at every flash write cycle on the simulated chips; `test_bank_power_cut.py` on the four boards. The Aladdin's
       power cuts need xemu's modchip-aladdin with `cut-after-writes` (decision 64).
 
-63. **OMOS does not save over settings a newer OMOS wrote** (owner, 2026-12-24). A whole copy with a higher format version stops every
-    settings save (`NEWER_SETTINGS`), every bank change and auto-boot; the flash tool's settings reset, asked twice, is the way out.
-    `docs/settings_format.md` says what every later format must keep for this to work. 0.1.0 does not have this rule.
+63. **OMOS does not save over settings a newer OMOS wrote, and says so** (owner, 2026-12-24; the message and the choice were added the same
+    day). A whole copy with a higher format version stops every settings save (`NEWER_SETTINGS`), every bank change and auto-boot.
+    - **The message, at every start:** the settings were saved by a newer OMOS, with its version when the record says it, else the format
+      number. KEEP THEM is selected first. RESET THE SETTINGS asks again, with NO first, and lists what is lost.
+    - **Keep** writes nothing. Banks still boot; rename, auto-boot, write, copy and erase each say that nothing was changed, and the EEPROM tab
+      offers only the copy to the hard disk.
+    - **Reset** gives the defaults and erases no bank. It is safe against a power cut and carries no EEPROM backup over
+      (`docs/settings_format.md`). The flash tool's reset does the same.
+    - **0.1.0's settings are not newer:** the format has not changed, so an upgrade keeps every bank, name and auto-boot without a question.
+    - `docs/settings_format.md` says what every later format must keep for this to work. 0.1.0 does not have this rule.
+    - **Not yet:** the warning suggests saving the EEPROM to the hard disk only; OMOS cannot save it to a memory unit yet.
 
 64. **OMOS's xemu suites require ChrisGPlugs/xemu, branch `omos/resemu`, at 518cc2dbe7 or later** (owner, 2026-12-24; moves decision 61's
     tip on from acffadaf0a).
@@ -601,3 +609,11 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
       `test_bank_power_cut` needs it on the Aladdin; an older build refuses the options.
     - **Checked on that build:** xemu's `xenium-test` (38 of 38) and `aladdin-test` (6 of 6).
     - **OMOS only:** this injection is not proposed to ResEmu-X or xemu.
+
+65. **With the larger banks, the settings records say which banks exist; a reset leaves only TSOP** (owner, 2026-12-24; built with the bank
+    sizes, not in 0.1.1, whose reset keeps listing the banks without their names).
+    - **A reset erases no bank.** Space without a record counts as free. A plan that uses such space while it still holds data says so in its one
+      confirmation: "this space holds data OMOS has no record of; it will be erased".
+    - **Unrecorded data is never moved, but may be erased as part of a confirmed plan.** This narrows the earlier rule on unknown images.
+    - **The reset warning lists** the names, auto-boot and other settings, the banks that leave the list, and a stored EEPROM backup.
+    - **0.1.0's and 0.1.1's settings are records:** every bank their layout shows stays, named or not. An upgrade never looks like a reset.

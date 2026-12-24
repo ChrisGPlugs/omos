@@ -293,11 +293,19 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
             static_cast<unsigned>(loaded.manifest.settingsFormat));
         screen.Print("WARNING: THIS OMOS READS SETTINGS FORMAT %u; THE CHIP HOLDS FORMAT %u.", static_cast<unsigned>(loaded.manifest.settingsFormat),
                      static_cast<unsigned>(storedSettings));
-        screen.Print("KEPT, THEY MAY NOT BE READ. RESET, OMOS STARTS FROM ITS DEFAULTS.");
-        if (storedSettings > settings::VERSION)
-            screen.Print("A NEWER OMOS WROTE THEM. THIS OMOS WILL NOT SAVE OVER THEM; A RESET ALSO LOSES AN EEPROM BACKUP STORED IN THEM.");
+        if (storedSettings > settings::VERSION) {
+            settings::Loaded newer{};
+            static_cast<void>(settings::Load(chip, &newer));
+            screen.Print("%s%s WROTE THEM.", newer.newerWriter[0] ? "OMOS " : "A NEWER OMOS", newer.newerWriter.data());
+            screen.Print("KEPT: BANKS STILL BOOT, BUT THIS OMOS CANNOT CHANGE SETTINGS OR BANKS, AND AUTO-BOOT IS OFF.");
+        } else {
+            screen.Print("KEPT, THEY MAY NOT BE READ. RESET, OMOS STARTS FROM ITS DEFAULTS.");
+        }
+        screen.Print("A RESET LOSES THE BANK NAMES, AUTO-BOOT AND EVERY OTHER SETTING. NO BANK IS ERASED.");
+        if (chip.SettingsEnvelope() && storedSettings > settings::VERSION)
+            screen.Print("IT ALSO LOSES AN EEPROM BACKUP STORED IN THEM: SAVE THE EEPROM TO THE HARD DISK FIRST (OMOS, EEPROM TAB).");
         if (Confirm(screen, "RESET THE SETTINGS?", "NO, KEEP THE SETTINGS", "YES, RESET THEM")) {
-            resetSettings = Confirm(screen, "ERASE THE SETTINGS? BANK NAMES AND HASHES ARE LOST.", "NO, KEEP THEM", "YES, ERASE THE SETTINGS");
+            resetSettings = Confirm(screen, "SURE? NAMES, AUTO-BOOT AND ALL SETTINGS ARE LOST.", "NO, KEEP THEM", "YES, ERASE THE SETTINGS");
         }
         Log("settings: %s", resetSettings ? "to be reset (confirmed twice)" : "kept");
     }

@@ -278,7 +278,7 @@ uint16_t StoredSettingsFormat(chip::Chip &chip)
     settings::Loaded loaded{};
     if (settings::Load(chip, &loaded) != chip::Result::OK)
         return 0;
-    if (loaded.newerA || loaded.newerB)
+    if (loaded.Newer())
         return std::max(loaded.newerA, loaded.newerB);
     uint16_t highest = 0;
     for (uint32_t slot : chip.SettingsSlots()) {
@@ -314,7 +314,15 @@ chip::Result ResetSettings(chip::Chip &chip, const Log &log, bool replaceForeign
 {
     ScopeKeeper scope(chip, chip::WriteScope::SETTINGS);
     if (!chip.SettingsEnvelope()) {
-        for (uint32_t sector : chip.SettingsSlots()) {
+        settings::Loaded now{};
+        if (chip::Result r = settings::Load(chip, &now); r != chip::Result::OK)
+            return r;
+        if (now.Newer() && !replaceNewer)
+            return chip::Result::NEWER_SETTINGS;
+        std::array<uint32_t, 2> sectors = chip.SettingsSlots();
+        if (now.newerA)  // a newer OMOS's copy goes last: a power cut in between must not leave an out-of-date older copy in charge
+            std::swap(sectors[0], sectors[1]);
+        for (uint32_t sector : sectors) {
             chip::Result r = chip.EraseSector(sector);
             log(Format("settings sector %#08x: erase %s", static_cast<unsigned>(sector), chip::ResultName(r)));
             if (r != chip::Result::OK)

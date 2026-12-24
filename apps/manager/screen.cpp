@@ -160,13 +160,15 @@ void DrawInfo(const View &view)
             panel.y = ui::DrawStatus(panel.x, panel.y, panel.width, view.chipName, view.flashKnown ? ui::Lamp::ON : ui::Lamp::WAITING,
                                      {{flash, DIM_TEXT}, {line, DIM_TEXT}, {view.recoverySwitch ? "RECOVERY ON" : "RECOVERY OFF", DIM_TEXT}});
         }
-        bool defaults = view.settingsSource == "DEFAULTS";
+        bool defaults = view.settingsSource == "DEFAULTS", saving = view.settingsWritable && view.settingsSource != "NEWER";
         if (defaults)
             std::snprintf(line, sizeof(line), "DEFAULTS (NONE SAVED)");
+        else if (view.settingsSource == "NEWER")
+            std::snprintf(line, sizeof(line), "FROM A NEWER OMOS");
         else
             std::snprintf(line, sizeof(line), "SLOT %s, COPY %lu", view.settingsSource.c_str(), static_cast<unsigned long>(view.settingsGeneration));
         std::vector<ui::StatusLine> settingsLines = {{line, DIM_TEXT},
-                                                     {view.settingsWritable ? "SAVING ON" : "SAVING OFF", view.settingsWritable ? DIM_TEXT : AMBER}};
+                                                     {saving ? "SAVING ON" : "SAVING OFF", saving ? DIM_TEXT : AMBER}};
         if (!view.backupLabel.empty())
             settingsLines.push_back({view.backupLabel, view.backupAlert ? AMBER : DIM_TEXT});
         panel.y = ui::DrawStatus(panel.x, panel.y, panel.width, "SETTINGS", defaults ? ui::Lamp::WAITING : ui::Lamp::ON, settingsLines);
@@ -295,6 +297,8 @@ void DrawSettings(ui::Panel &panel, const View &view)
     ui::DrawPanelSection(panel, "STORED SETTINGS");
     if (view.settingsSource == "DEFAULTS")
         DrawFact(panel, "COPY IN USE", "NONE: DEFAULTS", AMBER, LABEL);
+    else if (view.settingsSource == "NEWER")
+        DrawFact(panel, "COPY IN USE", "NONE: A NEWER OMOS'S ARE KEPT", AMBER, LABEL);
     else {
         std::snprintf(line, sizeof(line), "SLOT %s, COPY %lu", view.settingsSource.c_str(), static_cast<unsigned long>(view.settingsGeneration));
         DrawFact(panel, "COPY IN USE", line, TEXT, LABEL);
@@ -498,6 +502,27 @@ void DrawKeyboard(const View &view)
     }
 }
 
+// CHOICE: the question, what it means, and its answers.
+void DrawChoice(const View &view)
+{
+    constexpr float ROW = 24, WIDTH = 560;
+    std::vector<std::string> text = ui::WrapToWidth(view.detail, WIDTH - 48);
+    float listHeight = ROW * static_cast<float>(view.answers.size());
+    ui::Panel panel = DrawBox(WIDTH, 82 + LINE_H * static_cast<float>(text.size()) + listHeight);
+    ui::DrawPanelHeading(panel, view.question);
+    for (const std::string &line : text) {
+        ui::DrawText(panel.x, panel.y, line, TEXT);
+        panel.y += LINE_H;
+    }
+    panel.y += 10;
+    ui::ListView list = ui::BeginList(Rect{panel.x, panel.y, panel.width, listHeight}, static_cast<int>(view.answers.size()), ROW, view.answer, state.menu);
+    for (int i = 0; i < static_cast<int>(view.answers.size()); i++) {
+        Rect row = ui::ListRow(list, i);
+        ui::DrawText(row.x + 24, row.y + (ROW - 8) / 2, view.answers[static_cast<size_t>(i)], i == view.answer ? PALE_GREEN : TEXT);
+    }
+    ui::EndList(list);
+}
+
 void DrawDialogOver(ui::Dialog dialog)
 {
     ui::DrawDialog(ScreenArea(), dialog);
@@ -543,6 +568,7 @@ void DrawOverlay(const View &view)
         break;
     }
     case Mode::BROWSE: DrawBrowser(view); break;
+    case Mode::CHOICE: DrawChoice(view); break;
     case Mode::CONFIRM:
     case Mode::NOTICE: {
         ui::Dialog dialog;
@@ -617,6 +643,9 @@ void DrawHints(const View &view)
         break;
     case Mode::BROWSE:
         hints = {{Glyph(Button::A), "OPEN"}, {Glyph(Button::B), "UP"}, {Glyph(Button::BACK), "CANCEL"}};
+        break;
+    case Mode::CHOICE:
+        hints = {{Glyph(Button::A), "SELECT"}, {Glyph(Button::B), "KEEP"}};
         break;
     case Mode::KEYBOARD:
         hints = {{Glyph(Button::A), "TYPE"}, {Glyph(Button::B), "DELETE"}, {Glyph(Button::START), "SAVE"}, {Glyph(Button::BACK), "CANCEL"}};

@@ -21,8 +21,11 @@ Cases:
                   A keeps every byte, and after a reset the manager reads A
   foreign         genuine-ice: copy A OMOS's, slot B another firmware's data: the save stops and asks; B (no) leaves it; after a reset A (yes)
                   replaces it; A keeps every byte and nothing outside B changed
-  newer_omos      PROTECTED (decision 63) copy A OMOS's (default slot 3), copy B whole but in a newer format: no auto-boot, Y is not saved, an
-                  erase does not start, and the flash keeps every byte
+  newer_keep      PROTECTED (decision 63) copy A OMOS's (default slot 3), copy B whole but saved by a newer OMOS: a message names it; KEEP (the
+                  first answer): no auto-boot, every change refused with a notice, the flash the same byte for byte, and the bank boots
+  newer_reset     PROTECTED (decision 63) the same chip: RESET asks again with NO first (nothing written), a restart asks again, YES: the settings
+                  are the defaults and every byte outside them is kept
+  upgrade_010     PROTECTED (decision 63) 0.1.0's settings byte for byte: its auto-boot, banks, names, hashes and layout, before and after a save
   foreign_change  genuine-ice: as foreign, then banks are erased: the question comes before the bank is touched; slot 4 with B (no) is erased
                   and nothing saved; slot 3 with A (yes) is marked, erased and saved in slot B
 Output: DIR/<profile>/<case>/ and DIR/summary.txt; exit status 0 when every case passed.
@@ -192,31 +195,105 @@ def flash_case(case):
 
 
 def newer_copy(flash):
-    """A whole settings copy in slot B as a newer OMOS might write it: envelope version 2 (Xenium) or record version 2 (Aladdin)."""
-    _, slot, size, envelope = omos_settings.sectors(len(flash))
-    record = bytearray(omos_settings.encode(9, 0, 0, 1, {3: "NEWER"}))
+    """A whole settings copy in slot B as OMOS "0.3.0" might write it, auto-boot on: envelope version 2 (Xenium, layout 2) or record version 2."""
+    _, slot, _, envelope = omos_settings.sectors(len(flash))
+    record = bytearray(omos_settings.encode(9, 2 if envelope else 0, 3, 1, {3: "NEWER"}))
+    record[20:25] = b"0.3.0"
+    if not envelope:
+        record[4] = 2
+    record[12:16] = struct.pack("<I", zlib.crc32(bytes(record[16:])))
     omos_settings.place(flash, bytes(record), slot)
-    struct.pack_into("<H", flash, slot + 4, 2)
     if envelope:
+        flash[slot + 4] = 2
         struct.pack_into("<I", flash, slot + 0x3C, zlib.crc32(bytes(flash[slot:slot + 0x3C])))
 
 
-def newer_omos(ctx, profile, where):
-    chip = H.chip_of(profile)
-    start = H.pack_image(where + "_start.bin", chip=chip, banks={3: ctx.images.file(3)}, settings={"default": 3, "timeout": 1, "names": {3: "Red"}},
-                         patch=newer_copy)
-    before = open(start, "rb").read()
-    to_erase = ["press:START", "wait:0.5"] + ["press:DOWN"] * (2 if chip == "xenium" else 1) + ["press:A", "wait:0.5", "shot:confirm", "press:A"]
-    steps = H.LIST_START + ["press:Y", "until:settings saved (default): SETTINGS FROM A NEWER OMOS@30", "wait:0.5", "shot:refused", "press:A", "wait:0.5"] \
-        + to_erase + ["until:bank 3: before the change: SETTINGS FROM A NEWER OMOS@30", "wait:1.5", "shot:erase_refused"]
+NEWER_ASKED = "OMOS: settings: saved by omos 0.3.0: asking"
+
+
+def newer_case(case):
+    """PROTECTED (decision 63): settings of a newer OMOS on the chip, beside an older copy that names an auto-boot bank."""
+    def fn(ctx, profile, where):
+        chip, im = H.chip_of(profile), ctx.images
+        banks = {3: im.file(3), 4: im.file(4), 8: im.file(8)} if chip == "xenium" else {3: im.file(3)}
+        start = H.pack_image(where + "_start.bin", chip=chip, banks=banks, patch=newer_copy,
+                             settings={"layout": 2 if chip == "xenium" else 0, "default": 3, "timeout": 1, "names": {3: "Red"}})
+        before = open(start, "rb").read()
+        if case == "newer_keep":
+            # A on the first answer; then each change is refused with a notice; then the bank boots.
+            erase = ["press:DOWN"] * (2 if chip == "xenium" else 1)
+            steps = H.LIST_START + ["press:A", "until:the newer OMOS's settings are kept@10", "wait:0.5", "shot:kept",
+                                    "press:Y", "until:AUTO-BOOT refused@10", "wait:0.5", "shot:refused", "press:A", "wait:0.5",
+                                    "press:X", "until:RENAME refused@10", "wait:0.5", "press:A", "wait:0.5",
+                                    "press:START", "wait:0.5"] + erase + ["press:A", "until:ERASE THIS BANK refused@10", "wait:0.5", "press:A", "wait:0.5",
+                                    "press:START", "wait:0.5", "press:A", "until:WRITE FROM A FILE refused@10", "wait:0.5", "press:A", "wait:0.5",
+                                    "press:A", "until:boot slot 3@15"] + H.BOOTED_STEPS
+        else:
+            # RESET; the second question's first answer is NO; then again (a restart asks again), and YES.
+            ask = ["press:DOWN", "wait:0.5", "press:A", "until:reset: asking again@10", "wait:0.5"]
+            steps = H.LIST_START + ask + ["shot:sure", "press:A", "until:the newer OMOS's settings are kept@10", "wait:1",
+                                          "reset", "until:asking@120", "until:READY@120", "wait:1.5"] + ask + \
+                ["press:DOWN", "wait:0.5", "press:A", "until:settings reset: OK@60", "wait:1.5", "shot:reset", "press:A", "wait:1", "shot:list_after"]
+        run = H.boot(start, where, steps, profile, save_flash=True, kernel_map=H.FLASHBOOT_DIR[chip], window=ctx.window, timeout=300)
+        os.remove(start)
+        if H.panic(run):
+            return False, H.panic(run)
+        serial, after = run.serial, run.flash
+        a, b, size, _ = omos_settings.sectors(len(before))
+        asked = serial.count(NEWER_ASKED)
+        shown = sorted({int(s) for s in re.findall(r"OMOS: bank (\d+): OK used", serial)})
+        silent = "auto-boot slot" not in serial and "auto-boot: off, the settings are from a newer OMOS" in serial
+        listed = shown == ([3, 4, 8] if chip == "xenium" else [3])
+        if case == "newer_keep":
+            kept, found = after == before, H.splash_slot(im, where, im.colours)
+            ok = asked == 1 and silent and listed and kept and found == 3 and "settings saved" not in serial and "OMOS: erase" not in serial
+            return ok, f"asked {asked}, no auto-boot {silent}, banks {shown}; every change refused, the whole flash kept {kept}; slot {found} booted"
+        no_first = serial.find("settings reset:") > serial.rfind(NEWER_ASKED) > serial.find("the newer OMOS's settings are kept") > 0
+        outside = after[:a] == before[:a] and after[b + size:] == before[b + size:]
+        copies = [omos_settings.read(after, at) for at in (a, b)]
+        good = [c for c in copies if c]
+        erased = [after[at:at + size] == b"\xFF" * size for at in (a, b)]
+        clean = sum(erased) == (1 if chip == "xenium" else 2) and len(good) == (1 if chip == "xenium" else 0)
+        defaults = all(c["layout"] == 0 and c["default"] == 0 and not any(c["names"].values()) and not c["hashes"] for c in good)
+        ok = asked == 2 and silent and no_first and outside and clean and defaults
+        return ok, (f"asked at both starts {asked == 2}, NO first kept them {no_first}; reset: defaults only {clean and defaults}; every byte outside the "
+                    f"settings kept {outside}")
+    return fn
+
+
+def upgrade_010(ctx, profile, where):
+    """PROTECTED (decision 63): 0.1.0's settings, byte for byte (tests/host/settings_010.hpp), under this OMOS: auto-boot, every bank, and after
+    a save (a rename of slot 3 to the same name) every name, hash and the layout as they were."""
+    chip, im = H.chip_of(profile), ctx.images
+    source = open(os.path.join(H.OMOS, "tests", "host", "settings_010.hpp")).read()
+    golden = {name: bytes(int(v, 16) for v in re.findall(r"0x([0-9a-f]{2})\b", body))
+              for name, body in re.findall(r"uint8_t (\w+)\[\d+\] = \{(.*?)\};", source, re.S)}
+    record = golden["RECORD_010_XENIUM" if chip == "xenium" else "RECORD_010_ALADDIN"]
+
+    def place(flash):
+        a, b, size, envelope = omos_settings.sectors(len(flash))
+        flash[a:a + size] = flash[b:b + size] = b"\xFF" * size
+        if envelope:
+            flash[a:a + 64], flash[a + 64:a + 64 + 512], flash[a + size - 1] = golden["ENVELOPE_010_HEADER"], record, 0
+        else:
+            flash[a:a + 512] = record
+
+    banks = {3: im.file(3), 4: im.file(4), 8: im.file(8)} if chip == "xenium" else {3: im.file(3)}
+    start = H.pack_image(where + "_start.bin", chip=chip, banks=banks, patch=place, settings={"layout": 2} if chip == "xenium" else {})
+    before, default = open(start, "rb").read(), 4 if chip == "xenium" else 3
+    steps = [f"until:auto-boot slot {default} in 9 s@120", "press:B", "until:auto-boot cancelled@15"] + H.LIST_START + [
+        "press:X", "wait:0.5", "press:START", "until:settings saved (rename): OK@60", "wait:1", "shot:renamed"]
     run = H.boot(start, where, steps, profile, save_flash=True, window=ctx.window, timeout=300)
     os.remove(start)
     if H.panic(run):
         return False, H.panic(run)
-    kept = run.flash == before
-    told = "from a newer OMOS (0: not); nothing is saved over them" in run.serial and "auto-boot: off, the settings are from a newer OMOS" in run.serial
-    ok = kept and told and "auto-boot slot" not in run.serial and "OMOS: erase" not in run.serial
-    return ok, f"told and no auto-boot {told}; Y and ERASE refused; the whole flash kept {kept}"
+    a, b, _, _ = omos_settings.sectors(len(before))
+    old, new = omos_settings.read(before, a), omos_settings.read(run.flash, b)
+    same = bool(old and new) and all(old[k] == new[k] for k in ("layout", "default", "timeout", "names", "hashes")) and new["sequence"] == 8
+    shown = sorted({int(s) for s in re.findall(r"OMOS: bank (\d+): OK used", run.serial)})
+    untouched = run.flash[:b] == before[:b]
+    ok = same and shown == sorted(banks) and untouched and "asking" not in run.serial and "Red OXOS" in old["names"][3]
+    return ok, f"auto-boot slot {default} offered; banks {shown}; names, hashes, layout and auto-boot kept by a save {same}; the banks untouched {untouched}"
 
 
 def foreign_change(ctx, profile, where):
@@ -256,7 +333,9 @@ CASES = [
     H.Case("settings", flash_case("settings"), standard=GENUINE),
     H.Case("save_refused", flash_case("save_refused"), standard=GENUINE),
     H.Case("foreign", flash_case("foreign"), standard=GENUINE),
-    H.Case("newer_omos", newer_omos, standard=GENUINE + A, full=H.ALL),
+    H.Case("newer_keep", newer_case("newer_keep"), standard=GENUINE + A, full=H.ALL),
+    H.Case("newer_reset", newer_case("newer_reset"), standard=GENUINE + A, full=H.ALL),
+    H.Case("upgrade_010", upgrade_010, standard=GENUINE + A, full=H.ALL),
     H.Case("foreign_change", foreign_change, standard=GENUINE),
 ]
 

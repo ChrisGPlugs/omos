@@ -12,6 +12,7 @@
 #include "../../src/bank_change/bank_change.hpp"
 #include "../../src/install/install.hpp"
 #include "helpers.hpp"
+#include "settings_010.hpp"
 #include "sim_aladdin.hpp"
 #include "test.hpp"
 
@@ -164,11 +165,14 @@ void CutEverywhere(bool erase)
 
 // A copy a newer OMOS wrote, whole: version 2 of the envelope, or of the record.
 template <typename Sim, typename Driver>
-void PlaceNewer(Sim &sim, int which, bool newEnvelope, bool damaged = false)
+void PlaceNewer(Sim &sim, int which, bool newEnvelope, bool damaged = false, uint8_t layout = 0, uint8_t unfinished = 0)
 {
     Driver d(sim);
     uint32_t at = d.SettingsSlots()[static_cast<size_t>(which)];
     settings::Settings s;
+    s.layout = layout;
+    if (unfinished != 0)
+        settings::MarkUnfinished(&s, unfinished);
     std::vector<uint8_t> slot(d.SettingsSlotSize(), 0xFF);
     uint8_t *record = slot.data();
     if (d.SettingsEnvelope()) {
@@ -186,7 +190,7 @@ void PlaceNewer(Sim &sim, int which, bool newEnvelope, bool damaged = false)
         slot[0x18] = 0x77;  // a field this version does not have
     } else {
         record[4] = 2;
-        record[20] = 0x77;
+        std::copy_n("0.3.0", 5, record + 20);  // the OMOS that wrote it
         put32(record + 12, settings::Crc32(record + 16, settings::RECORD_SIZE - 16));
         if (d.SettingsEnvelope())
             put32(slot.data() + 0x10, settings::Crc32(record, settings::RECORD_SIZE));
@@ -210,7 +214,9 @@ void NewerSettingsAreKept(bool newEnvelope)
         test::AllowSettings(d);
         settings::Loaded l{};
         CHECK(settings::Load(d, &l) == Result::OK && (which == 0 ? l.newerA : l.newerB) == 2 && (which == 0 ? l.newerB : l.newerA) == 0);
-        CHECK(l.settings.defaultSlot == SLOT);  // the older copy is still read
+        CHECK(l.settings.defaultSlot == SLOT);  // the older copy is still read,
+        CHECK(settings::Usable(l).defaultSlot == 0 && *settings::NameOf(settings::Usable(l), SLOT) == 0);  // but not used: it may be out of date
+        CHECK(std::string(l.newerWriter.data()) == (newEnvelope ? "" : "0.3.0"));
         CHECK(settings::Save(d, l.settings) == Result::NEWER_SETTINGS);
         CHECK(settings::Save(d, l.settings, nullptr, true) == Result::NEWER_SETTINGS);  // the foreign-data yes is not this one
         CHECK(Change(d, Image(0x40000, 0x60)) == Result::NEWER_SETTINGS);                // and the bank is not touched
@@ -219,13 +225,15 @@ void NewerSettingsAreKept(bool newEnvelope)
             backup[0] = 1;
             CHECK(settings::StoreBackup(d, backup, true) == Result::NEWER_SETTINGS);
             CHECK(settings::RemoveBackup(d) == Result::NEWER_SETTINGS);
-            CHECK(install::ResetSettings(d, [](const std::string &) {}) == Result::NEWER_SETTINGS);
         }
+        CHECK(install::ResetSettings(d, [](const std::string &) {}) == Result::NEWER_SETTINGS);
         CHECK(sim.flash == before);
         CHECK(install::StoredSettingsFormat(d) == 2);
         // The owner's yes to a reset.
         CHECK(install::ResetSettings(d, [](const std::string &) {}, false, true) == Result::OK);
         CHECK(settings::Load(d, &l) == Result::OK && l.newerA == 0 && l.newerB == 0 && l.settings.defaultSlot == 0);
+        CHECK(std::equal(before.begin(), before.begin() + d.SettingsSlots()[0], sim.flash.begin()) &&  // nothing but the settings changed
+              std::equal(before.begin() + d.SettingsSlots()[1] + d.SettingsSlotSize(), before.end(), sim.flash.begin() + d.SettingsSlots()[1] + d.SettingsSlotSize()));
         CHECK(settings::Save(d, l.settings) == Result::OK);
         // A damaged one is not whole: an ordinary bad copy, which a save replaces.
         Sim torn;
@@ -252,6 +260,115 @@ TEST(NewerSettingsAreNeverOverwritten)
     NewerSettingsAreKept<test::SimXenium, xenium::Driver>(true);
     NewerSettingsAreKept<test::SimXenium, xenium::Driver>(false);
     NewerSettingsAreKept<test::SimAladdin, aladdin::Driver>(false);
+}
+
+// The bank layout and the unfinished marks of a newer OMOS's settings are used, so its larger banks are not shown in pieces and a bank it left
+// unfinished is not booted.
+TEST(NewerSettingsGiveTheirLayoutAndMarks)
+{
+    for (bool newEnvelope : {false, true}) {
+        test::SimXenium sim;
+        Prepare<test::SimXenium, xenium::Driver>(sim, Image(0x40000, 0x10));
+        PlaceNewer<test::SimXenium, xenium::Driver>(sim, 1, newEnvelope, false, 2, 8);
+        xenium::Driver d(sim);
+        settings::Loaded l{};
+        CHECK(settings::Load(d, &l) == Result::OK && l.newerB == 2 && l.newerLayoutKnown);
+        settings::Settings s = settings::Usable(l);
+        CHECK(s.layout == 2 && settings::IsUnfinished(s, 8) && !settings::IsUnfinished(s, 3));
+    }
+}
+
+// The reset of a newer OMOS's settings, the power cut at the flash write cycles, lost and torn: the newer settings are there, or settings that
+// name no auto-boot bank and hold no backup. The older copy beside them, out of date, never takes over.
+template <typename Sim, typename Driver>
+void NewerResetWithPowerCuts(int which, bool newEnvelope)
+{
+    Sim base;
+    Prepare<Sim, Driver>(base, Image(0x40000, 0x10));
+    {
+        Driver d(base);
+        test::AllowSettings(d);
+        if (d.SettingsEnvelope()) {
+            settings::Backup backup{};
+            backup.fill(0x5A);
+            CHECK(settings::StoreBackup(d, backup, false) == Result::OK);
+            settings::Loaded l{};
+            CHECK(settings::Load(d, &l) == Result::OK && settings::Save(d, l.settings) == Result::OK);  // in both copies
+        }
+    }
+    PlaceNewer<Sim, Driver>(base, which, newEnvelope);
+    auto reset = [](Sim &sim) {
+        Driver d(sim);
+        test::AllowSettings(d);
+        return install::ResetSettings(d, [](const std::string &) {}, false, true);
+    };
+    long total = 0;
+    {
+        Sim sim = base;
+        long before = sim.flashWrites;
+        CHECK(reset(sim) == Result::OK);
+        total = sim.flashWrites - before;
+    }
+    int newer = 0, defaults = 0;
+    for (bool tear : {false, true}) {
+        for (long cut = 1; cut <= total + 1; cut++) {
+            if (!test::CutPointSelected(cut, total + 1))
+                continue;
+            Sim sim = base;
+            sim.writesUntilCut = cut;
+            sim.tearAtCut = tear;
+            static_cast<void>(reset(sim));
+            sim.PowerCycle();
+            Driver d(sim);
+            settings::Loaded l{};
+            CHECK(settings::Load(d, &l) == Result::OK && (l.Newer() || (l.settings.defaultSlot == 0 && !l.backup && !l.backupConflict)));
+            CHECK(cut <= total || !l.Newer());
+            newer += l.Newer();
+            defaults += !l.Newer();
+        }
+    }
+    CHECK(newer > 0 && defaults > 0);
+}
+
+// PROTECTED (decision 63)
+TEST(NewerSettingsResetSurvivesAPowerCut)
+{
+    for (int which : {0, 1}) {
+        NewerResetWithPowerCuts<test::SimXenium, xenium::Driver>(which, true);
+        NewerResetWithPowerCuts<test::SimXenium, xenium::Driver>(which, false);
+        NewerResetWithPowerCuts<test::SimAladdin, aladdin::Driver>(which, false);
+    }
+}
+
+// PROTECTED (decision 63): 0.1.0's settings, byte for byte: every bank, name, recorded hash and the auto-boot bank are there, and a save keeps them.
+TEST(SettingsOf010KeepEveryBank)
+{
+    test::SimXenium sim;
+    xenium::Driver d(sim);
+    test::AllowSettings(d);
+    std::vector<uint8_t> slot(settings::ENVELOPE_SIZE, 0xFF);
+    std::copy(std::begin(test::ENVELOPE_010_HEADER), std::end(test::ENVELOPE_010_HEADER), slot.begin());
+    std::copy(std::begin(test::RECORD_010_XENIUM), std::end(test::RECORD_010_XENIUM), slot.begin() + settings::ENVELOPE_PAYLOAD);
+    slot[settings::ENVELOPE_COMMIT] = 0;
+    std::copy(slot.begin(), slot.end(), sim.flash.begin() + d.SettingsSlots()[0]);
+    settings::Loaded l{};
+    for (int saved = 0; saved < 2; saved++) {
+        CHECK(settings::Load(d, &l) == Result::OK && !l.Newer() && l.source != settings::Source::DEFAULTS);
+        settings::Settings s = settings::Usable(l);
+        CHECK(s.sequence == 7u + static_cast<uint32_t>(saved) && s.layout == 2 && s.defaultSlot == 4 && s.timeoutSeconds == 9);
+        CHECK(std::string(settings::NameOf(s, 3)) == "Red OXOS" && std::string(settings::NameOf(s, 4)) == "Blue OXOS" && std::string(settings::NameOf(s, 8)) == "Big 512");
+        const uint8_t *hash = nullptr;
+        CHECK(settings::RecordedHash(s, 3, &hash) && std::equal(hash, hash + 16, test::RECORD_010_XENIUM + 256));
+        CHECK(!settings::RecordedHash(s, 4, &hash) && !settings::IsUnfinished(s, 4) && settings::RecordedHash(s, 8, &hash));
+        std::array<uint8_t, 4> shown{};
+        CHECK(d.ListBanks(s.layout, &shown) == 3);
+        CHECK(settings::Save(d, s) == Result::OK);
+    }
+    test::SimAladdin aladdinSim;
+    aladdin::Driver a(aladdinSim);
+    std::copy(std::begin(test::RECORD_010_ALADDIN), std::end(test::RECORD_010_ALADDIN), aladdinSim.flash.begin() + a.SettingsSlots()[0]);
+    CHECK(settings::Load(a, &l) == Result::OK && l.source == settings::Source::COPY_A && l.settings.defaultSlot == 3 &&
+          std::string(settings::NameOf(l.settings, 3)) == "Red OXOS");
 }
 
 TEST(TheUnfinishedMarkIsNoHash)
