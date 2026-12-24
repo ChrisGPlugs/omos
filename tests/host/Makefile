@@ -13,7 +13,7 @@ LLVM_CXX := $(firstword $(wildcard /usr/lib/llvm-21/bin/clang++) $(CXX))
 BUILD    ?= ../../build/host_tests
 OMOS_SRC := ../../src
 include ../../src/omos.mk
-SOURCES  := test_main.cpp test_xenium.cpp test_aladdin.cpp test_install.cpp test_settings.cpp test_settings_backup.cpp test_eeprom.cpp test_eeprom_service.cpp test_hdd.cpp test_report.cpp $(OMOS_PORTABLE_SOURCES) $(OMOS_INSTALL_SOURCES) $(OMOS_LIBRARY_SOURCES)
+SOURCES  := test_main.cpp test_xenium.cpp test_aladdin.cpp test_install.cpp test_settings.cpp test_bank_change.cpp test_settings_backup.cpp test_eeprom.cpp test_eeprom_service.cpp test_hdd.cpp test_report.cpp $(OMOS_PORTABLE_SOURCES) $(OMOS_INSTALL_SOURCES) $(OMOS_LIBRARY_SOURCES)
 CXXFLAGS := -std=c++23 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 MAKEFLAGS += -j$(shell nproc)
 HEADERS  := $(wildcard *.hpp) $(OMOS_HEADERS)
@@ -27,11 +27,11 @@ MU_OBJECTS := $(BUILD)/obj/mu/test_memory_units.o $(BUILD)/obj/mu/memory_units.o
 
 .PHONY: run fast checks
 run: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests
-	$(BUILD)/omos_host_tests $(ARGS)
+	python3 -I run_shares.py $(BUILD)/omos_host_tests $(ARGS)
 	$(MAKE) --no-print-directory checks
 
 fast: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests
-	$(BUILD)/omos_host_tests --sampled $(ARGS)
+	python3 -I run_shares.py $(BUILD)/omos_host_tests --sampled $(ARGS)
 	$(MAKE) --no-print-directory checks
 
 checks: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests

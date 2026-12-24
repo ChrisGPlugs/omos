@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: 2026 OMOS contributors
+//
+// Changing a bank safely (src/bank_change, decision 62): the order of the saves and the flash work, what stops a change, and
+// a power cut at every flash write cycle of a write and an erase of the auto-boot bank. And the settings of a newer OMOS,
+// which this one neither reads nor overwrites.
+
+#include <algorithm>
+#include <array>
+#include <vector>
+
+#include "../../src/bank_change/bank_change.hpp"
+#include "../../src/install/install.hpp"
+#include "helpers.hpp"
+#include "sim_aladdin.hpp"
+#include "test.hpp"
+
+namespace {
+
+using namespace omos;
+using bank_change::Consent;
+using chip::Result;
+
+constexpr uint8_t SLOT = 3;  // on both chips a 256 KiB user bank
+
+// An image that programs few bytes (the rest FF), so cutting at every write cycle stays quick: a run in each 16 KiB.
+std::vector<uint8_t> Image(uint32_t size, uint8_t seed)
+{
+    std::vector<uint8_t> image(size, 0xFF);
+    for (uint32_t at = 0; at < size; at += 0x4000) {
+        for (uint32_t i = 0; i < 3; i++)
+            image[at + i * 0x1000] = static_cast<uint8_t>(seed + at / 0x4000 + i);
+    }
+    return image;
+}
+
+std::array<uint8_t, 32> Hash(uint8_t seed)  // a stand-in for the SHA-256: the settings only store it
+{
+    std::array<uint8_t, 32> hash{};
+    hash.fill(seed);
+    return hash;
+}
+
+template <typename Sim, typename Driver>
+void Prepare(Sim &sim, const std::vector<uint8_t> &old)
+{
+    Driver d(sim);
+    test::AllowSettings(d);
+    std::copy(old.begin(), old.end(), sim.flash.begin() + d.FindSlot(SLOT)->offset);
+    settings::Settings s;
+    s.defaultSlot = SLOT;
+    settings::SetName(&s, SLOT, "old");
+    settings::RecordHash(&s, SLOT, Hash(1).data());
+    CHECK(settings::Save(d, s) == Result::OK && settings::Save(d, s) == Result::OK);  // both copies name it
+    sim.operations.clear();
+}
+
+// The change as the manager makes it: image (empty: an erase) into SLOT.
+template <typename Driver>
+Result Change(Driver &d, const std::vector<uint8_t> &image)
+{
+    settings::Loaded l{};
+    if (Result r = settings::Load(d, &l); r != Result::OK)
+        return r;
+    settings::Settings current = l.settings;
+    bank_change::Begun begun;
+    if (Result r = bank_change::Begin(d, &current, SLOT, Consent::ASK, &begun); r != Result::OK)
+        return r;
+    const chip::Slot *bank = d.FindSlot(SLOT);
+    Result r = image.empty() ? d.EraseRange(bank->offset, bank->size) : bank_change::WriteImage(d, SLOT, image);
+    if (r != Result::OK)
+        return r;
+    if (image.empty())
+        bank_change::RecordErased(&current, SLOT);
+    else
+        bank_change::RecordWritten(&current, SLOT, "new", Hash(2).data(), begun);
+    return settings::Save(d, current);
+}
+
+// A power cut at every write cycle of the change: the settings never call a bank good, and never auto-boot it, unless it
+// holds the whole old or the whole new image.
+template <typename Sim, typename Driver>
+void CutEverywhere(bool erase)
+{
+    Sim base;
+    std::vector<uint8_t> old, image;
+    uint32_t offset, size;
+    {
+        Driver d(base);
+        offset = d.FindSlot(SLOT)->offset;
+        size = d.FindSlot(SLOT)->size;
+    }
+    old = Image(size, 0x10);
+    if (!erase)
+        image = Image(size, 0x60);
+    std::vector<uint8_t> done = erase ? std::vector<uint8_t>(size, 0xFF) : image;
+    Prepare<Sim, Driver>(base, old);
+    long total;
+    {
+        Sim sim = base;
+        long before = sim.flashWrites;
+        Driver d(sim);
+        test::AllowSettings(d);
+        CHECK(Change(d, image) == Result::OK);
+        total = sim.flashWrites - before;
+        settings::Loaded l{};
+        CHECK(settings::Load(d, &l) == Result::OK && !settings::IsUnfinished(l.settings, SLOT));
+        CHECK(l.settings.defaultSlot == (erase ? 0 : SLOT));
+        CHECK(std::strcmp(settings::NameOf(l.settings, SLOT), erase ? "" : "new") == 0);
+    }
+    int oldSeen = 0, unfinished = 0, halfWritten = 0, newSeen = 0;
+    for (bool tear : {false, true}) {
+        for (long cut = 1; cut <= total + 1; cut++) {
+            if (!test::CutPointSelected(cut, total + 1))
+                continue;
+            Sim sim = base;
+            sim.writesUntilCut = cut;
+            sim.tearAtCut = tear;
+            {
+                Driver d(sim);
+                test::AllowSettings(d);
+                static_cast<void>(Change(d, image));  // the console dies somewhere in here
+            }
+            sim.PowerCycle();
+            Driver d(sim);
+            test::AllowSettings(d);
+            settings::Loaded l{};
+            CHECK(settings::Load(d, &l) == Result::OK && l.source != settings::Source::DEFAULTS);
+            bool isOld = std::equal(old.begin(), old.end(), sim.flash.begin() + offset);
+            bool isNew = std::equal(done.begin(), done.end(), sim.flash.begin() + offset);
+            bool marked = settings::IsUnfinished(l.settings, SLOT);
+            const uint8_t *hash = nullptr;
+            bool recorded = settings::RecordedHash(l.settings, SLOT, &hash);
+            bool saysOld = recorded && hash[0] == 1 && l.settings.defaultSlot == SLOT;
+            bool saysNew = erase ? !recorded && !marked && l.settings.defaultSlot == 0 : recorded && hash[0] == 2 && l.settings.defaultSlot == SLOT;
+            bool right = marked ? l.settings.defaultSlot == 0 && !recorded : (saysOld && isOld) || (saysNew && isNew);
+            if (!right)
+                std::printf("  cut %ld of %ld (tear %d): bank old %d new %d, marked %d, default %u\n", cut, total, tear, isOld, isNew, marked,
+                            l.settings.defaultSlot);
+            CHECK(right);
+            CHECK(isOld || isNew || marked);
+            oldSeen += saysOld;
+            unfinished += marked;
+            halfWritten += !isOld && !isNew;
+            newSeen += !marked && saysNew;
+            // Nothing outside the bank and the settings changed.
+            for (const auto &op : sim.operations) {
+                bool inBank = op.address >= offset && op.address < offset + size;
+                bool inSettings = false;
+                for (uint32_t slot : d.SettingsSlots())
+                    inSettings = inSettings || (op.address >= slot && op.address < slot + d.SettingsSlotSize());
+                if (!inBank && !inSettings)
+                    CHECK(false);
+            }
+            // Done again, it finishes.
+            if (marked && (cut % 97 == 0 || cut > total - 4)) {
+                CHECK(Change(d, image) == Result::OK && settings::Load(d, &l) == Result::OK && !settings::IsUnfinished(l.settings, SLOT));
+                CHECK(std::equal(done.begin(), done.end(), sim.flash.begin() + offset));
+            }
+        }
+    }
+    CHECK(oldSeen > 0 && unfinished > 0 && halfWritten > 0 && newSeen > 0);
+}
+
+// A copy a newer OMOS wrote, whole: version 2 of the envelope, or of the record.
+template <typename Sim, typename Driver>
+void PlaceNewer(Sim &sim, int which, bool newEnvelope, bool damaged = false)
+{
+    Driver d(sim);
+    uint32_t at = d.SettingsSlots()[static_cast<size_t>(which)];
+    settings::Settings s;
+    std::vector<uint8_t> slot(d.SettingsSlotSize(), 0xFF);
+    uint8_t *record = slot.data();
+    if (d.SettingsEnvelope()) {
+        settings::EncodeEnvelope(s, 50, slot.data());
+        record = slot.data() + settings::ENVELOPE_PAYLOAD;
+    } else {
+        settings::Encode(s, slot.data());
+    }
+    auto put32 = [](uint8_t *p, uint32_t v) {
+        for (int i = 0; i < 4; i++)
+            p[i] = static_cast<uint8_t>(v >> (8 * i));
+    };
+    if (newEnvelope) {
+        slot[4] = 2;
+        slot[0x18] = 0x77;  // a field this version does not have
+    } else {
+        record[4] = 2;
+        record[20] = 0x77;
+        put32(record + 12, settings::Crc32(record + 16, settings::RECORD_SIZE - 16));
+        if (d.SettingsEnvelope())
+            put32(slot.data() + 0x10, settings::Crc32(record, settings::RECORD_SIZE));
+    }
+    if (d.SettingsEnvelope())
+        put32(slot.data() + 0x3C, settings::Crc32(slot.data(), 0x3C));
+    if (damaged)
+        (newEnvelope ? slot[0x20] : record[30]) ^= 1;
+    std::copy(slot.begin(), slot.end(), sim.flash.begin() + at);
+}
+
+template <typename Sim, typename Driver>
+void NewerSettingsAreKept(bool newEnvelope)
+{
+    for (int which : {0, 1}) {
+        Sim sim;
+        Prepare<Sim, Driver>(sim, Image(0x40000, 0x10));
+        PlaceNewer<Sim, Driver>(sim, which, newEnvelope);
+        auto before = sim.flash;
+        Driver d(sim);
+        test::AllowSettings(d);
+        settings::Loaded l{};
+        CHECK(settings::Load(d, &l) == Result::OK && (which == 0 ? l.newerA : l.newerB) == 2 && (which == 0 ? l.newerB : l.newerA) == 0);
+        CHECK(l.settings.defaultSlot == SLOT);  // the older copy is still read
+        CHECK(settings::Save(d, l.settings) == Result::NEWER_SETTINGS);
+        CHECK(settings::Save(d, l.settings, nullptr, true) == Result::NEWER_SETTINGS);  // the foreign-data yes is not this one
+        CHECK(Change(d, Image(0x40000, 0x60)) == Result::NEWER_SETTINGS);                // and the bank is not touched
+        if (d.SettingsEnvelope()) {
+            settings::Backup backup{};
+            backup[0] = 1;
+            CHECK(settings::StoreBackup(d, backup, true) == Result::NEWER_SETTINGS);
+            CHECK(settings::RemoveBackup(d) == Result::NEWER_SETTINGS);
+            CHECK(install::ResetSettings(d, [](const std::string &) {}) == Result::NEWER_SETTINGS);
+        }
+        CHECK(sim.flash == before);
+        CHECK(install::StoredSettingsFormat(d) == 2);
+        // The owner's yes to a reset.
+        CHECK(install::ResetSettings(d, [](const std::string &) {}, false, true) == Result::OK);
+        CHECK(settings::Load(d, &l) == Result::OK && l.newerA == 0 && l.newerB == 0 && l.settings.defaultSlot == 0);
+        CHECK(settings::Save(d, l.settings) == Result::OK);
+        // A damaged one is not whole: an ordinary bad copy, which a save replaces.
+        Sim torn;
+        Prepare<Sim, Driver>(torn, Image(0x40000, 0x10));
+        PlaceNewer<Sim, Driver>(torn, which, newEnvelope, true);
+        Driver td(torn);
+        test::AllowSettings(td);
+        CHECK(settings::Load(td, &l) == Result::OK && l.newerA == 0 && l.newerB == 0);
+        CHECK(settings::Save(td, l.settings) == Result::OK);
+    }
+}
+
+}  // namespace
+
+// PROTECTED (decision 62): a bank being changed never looks whole after a power cut, and never boots by itself.
+TEST(BankWriteSurvivesAPowerCutAtEveryWriteXenium) { CutEverywhere<test::SimXenium, xenium::Driver>(false); }
+TEST(BankWriteSurvivesAPowerCutAtEveryWriteAladdin) { CutEverywhere<test::SimAladdin, aladdin::Driver>(false); }
+TEST(BankEraseSurvivesAPowerCutAtEveryWriteXenium) { CutEverywhere<test::SimXenium, xenium::Driver>(true); }
+TEST(BankEraseSurvivesAPowerCutAtEveryWriteAladdin) { CutEverywhere<test::SimAladdin, aladdin::Driver>(true); }
+
+// PROTECTED (decision 63): settings a newer OMOS wrote are never overwritten without the owner's yes to a reset.
+TEST(NewerSettingsAreNeverOverwritten)
+{
+    NewerSettingsAreKept<test::SimXenium, xenium::Driver>(true);
+    NewerSettingsAreKept<test::SimXenium, xenium::Driver>(false);
+    NewerSettingsAreKept<test::SimAladdin, aladdin::Driver>(false);
+}
+
+TEST(TheUnfinishedMarkIsNoHash)
+{
+    settings::Settings s;
+    settings::MarkUnfinished(&s, 7);
+    const uint8_t *hash = nullptr;
+    CHECK(settings::IsUnfinished(s, 7) && !settings::RecordedHash(s, 7, &hash) && !settings::IsUnfinished(s, 6));
+    test::SimXenium sim;
+    xenium::Driver d(sim);
+    uint8_t record[settings::RECORD_SIZE];
+    settings::Encode(s, record);
+    CHECK(std::memcmp(record + 256 + 4 * 16, "OMOS-UNFINISHED!", 16) == 0);
+    settings::Settings back;
+    CHECK(settings::Decode(record, d, &back) && settings::IsUnfinished(back, 7));
+    settings::RecordHash(&back, 7, Hash(9).data());
+    CHECK(!settings::IsUnfinished(back, 7) && settings::RecordedHash(back, 7, &hash));
+    settings::MarkUnfinished(&s, 2);  // not a user bank: nothing happens
+    CHECK(!settings::IsUnfinished(s, 2));
+}
+
+TEST(AChangeThatCannotSaveFirst)
+{
+    std::vector<uint8_t> image = Image(0x40000, 0x60);
+    // Another firmware's data in the slot the save would use: asked first; kept, the change goes on without the mark, unless
+    // the settings auto-boot the bank.
+    for (bool autoBoot : {false, true}) {
+        test::SimXenium sim;
+        xenium::Driver d(sim);
+        test::AllowSettings(d);
+        settings::Settings s;
+        s.defaultSlot = autoBoot ? SLOT : 5;
+        std::vector<uint8_t> slot(settings::ENVELOPE_SIZE);
+        settings::EncodeEnvelope(s, 7, slot.data(), false);
+        std::copy(slot.begin(), slot.end(), sim.flash.begin() + xenium::SETTINGS_SLOT_A);
+        std::fill_n(sim.flash.begin() + xenium::SETTINGS_SLOT_B, 100, uint8_t(0x42));
+        auto before = sim.flash;
+        bank_change::Begun begun;
+        CHECK(bank_change::Begin(d, &s, SLOT, Consent::ASK, &begun) == Result::FOREIGN_DATA && !begun.marked);
+        CHECK(bank_change::Begin(d, &s, SLOT, Consent::WITHOUT_MARK, &begun) == (autoBoot ? Result::FOREIGN_DATA : Result::OK));
+        CHECK(!begun.marked && sim.flash == before && !settings::IsUnfinished(s, SLOT));
+        CHECK(bank_change::Begin(d, &s, SLOT, Consent::REPLACE, &begun) == Result::OK && begun.marked && begun.autoBoot == autoBoot);
+        CHECK(settings::IsUnfinished(s, SLOT) && s.defaultSlot == (autoBoot ? 0 : 5));
+    }
+    // A build that saves no settings: the same rule.
+    for (bool autoBoot : {false, true}) {
+        test::SimXenium sim;
+        xenium::Driver d(sim);
+        test::AllowSettings(d);
+        settings::Settings s;
+        s.defaultSlot = autoBoot ? SLOT : 0;
+        CHECK(settings::Save(d, s) == Result::OK);
+        d.SetSettingsWrites(false);
+        bank_change::Begun begun;
+        CHECK(bank_change::Begin(d, &s, SLOT, Consent::ASK, &begun) == (autoBoot ? Result::NOT_QUALIFIED : Result::OK) && !begun.marked);
+    }
+    // A settings sector that will not erase: the bank is not touched.
+    test::SimXenium sim;
+    Prepare<test::SimXenium, xenium::Driver>(sim, Image(0x40000, 0x10));
+    sim.failSector = xenium::SETTINGS_SLOT_A;
+    xenium::Driver d(sim);
+    test::AllowSettings(d);
+    CHECK(Change(d, image) != Result::OK);
+    CHECK(!test::AnyOperationIn(sim, 0, 0x40000));
+}

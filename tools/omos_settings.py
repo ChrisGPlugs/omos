@@ -30,6 +30,7 @@ def sectors(flash_size):
         return ALADDIN_SECTOR_A, ALADDIN_SECTOR_B, ALADDIN_SECTOR_SIZE, False
     return SLOT_A, SLOT_B, SLOT_SIZE, True
 NAME_FIELD, OFFSET_NAMES, OFFSET_HASHES, HASH_BYTES = 32, 32, 256, 16
+UNFINISHED_MARK = b"OMOS-UNFINISHED!"  # in a slot's hash field: the bank's last change did not finish (decode gives it in "hashes")
 LAYOUT_LOWER_512, LAYOUT_UPPER_512, LAYOUT_ONE_MB = 0x01, 0x02, 0x04
 USER_SLOTS = range(3, 10)
 

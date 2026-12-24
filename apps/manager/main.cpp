@@ -17,10 +17,12 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "banks.hpp"
 #include "../../src/console/console.hpp"
@@ -70,6 +72,7 @@ void BuildRows()
         row.isDefault = current.defaultSlot == slot;
         const uint8_t *recorded = nullptr;
         row.hashRecorded = settings::RecordedHash(current, slot, &recorded);
+        row.unfinished = settings::IsUnfinished(current, slot);
         const banks::BankState &state = scans[slot];
         row.scanned = state.scanned;
         row.erased = state.erased;
@@ -141,12 +144,17 @@ void Notice(bool good, const std::string &question, const std::string &detail)
 // --- Questions (answered in Answer, below)
 
 enum class Pending : uint8_t {
-    NONE, WRITE, COPY, ERASE, VERIFY, GUARD, REPLACE_SETTINGS,
+    NONE, WRITE, COPY, ERASE, VERIFY, GUARD, REPLACE_SETTINGS, REPLACE_FOR_CHANGE,
     EEPROM_STORE, EEPROM_REPLACE, EEPROM_RESTORE, EEPROM_REMOVE, EEPROM_TO_DISK,
 };
 Pending pending = Pending::NONE;  // what the CONFIRM question is about
 uint8_t pendingFrom = 0, pendingTo = 0;
 std::string pendingPath;          // the file a WRITE writes
+std::function<void(bank_change::Consent)> changeWithConsent;  // REPLACE_FOR_CHANGE: the bank change to run with the answer
+
+constexpr char UNFINISHED_HELP[] = "its last change did not finish: write it again or erase it";
+constexpr char NEWER_SETTINGS_HELP[] =
+    "the chip's settings are from a newer omos, which this one does not overwrite. use that omos, or reset the settings with the omos flash tool";
 
 void Ask(Pending what, const std::string &question, const std::string &detail, const char *confirm = "YES", bool warning = false)
 {
@@ -161,10 +169,12 @@ void Ask(Pending what, const std::string &question, const std::string &detail, c
 
 // Saves current. replaceForeign: the owner agreed to replace another firmware's data in the settings slots (a Xenium).
 // What a slot holds, for the SETTINGS tab.
-screen::SlotState SlotStateOf(bool good, settings::Contents contents, bool foreign)
+screen::SlotState SlotStateOf(bool good, settings::Contents contents, bool foreign, bool newer)
 {
     if (good)
         return screen::SlotState::GOOD;
+    if (newer)
+        return screen::SlotState::NEWER;
     if (foreign)
         return screen::SlotState::FOREIGN;
     return contents == settings::Contents::ERASED ? screen::SlotState::ERASED : screen::SlotState::BAD;
@@ -207,8 +217,8 @@ void ShowLoaded(const settings::Loaded &loaded)
     view.settingsGeneration = current.sequence;
     view.settingsWritable = device->SettingsWritable();
     view.settingsSlotsKnown = device->SettingsEnvelope();
-    view.slotA = SlotStateOf(loaded.goodA, loaded.contentsA, loaded.foreignA);
-    view.slotB = SlotStateOf(loaded.goodB, loaded.contentsB, loaded.foreignB);
+    view.slotA = SlotStateOf(loaded.goodA, loaded.contentsA, loaded.foreignA, loaded.newerA != 0);
+    view.slotB = SlotStateOf(loaded.goodB, loaded.contentsB, loaded.foreignB, loaded.newerB != 0);
     view.sameGeneration = loaded.sameGeneration;
     view.defaultSlot = current.defaultSlot;
     view.timeoutSeconds = current.timeoutSeconds;
@@ -235,6 +245,11 @@ bool SaveSettings(const char *why, bool replaceForeign = false)
         view.settingsSource = "UNSAVED";
         Ask(Pending::REPLACE_SETTINGS, "Replace another firmware's settings?",
             "the top of the flash holds another firmware's data, maybe an eeprom backup: omos replaces it and does not import it");
+        return false;
+    }
+    if (r == chip::Result::NEWER_SETTINGS) {
+        view.settingsSource = "UNSAVED";
+        Notice(false, "Settings not saved", NEWER_SETTINGS_HELP);
         return false;
     }
     if (r != chip::Result::OK) {
@@ -269,8 +284,65 @@ void Boot(uint8_t slot)
 
 // --- The tools
 
-void DoCopy(uint8_t from, uint8_t to)
+// Before a bank is changed (decision 62): a settings save that marks it not finished and turns auto-boot off when it pointed
+// there, so a power cut in the middle never leaves a half-written bank that boots by itself. False: the bank must not be
+// touched (a notice says why), or the owner is asked first about another firmware's data in the settings, and redo then
+// runs the change again with the answer.
+bool BeginChange(uint8_t slot, bank_change::Consent consent, bank_change::Begun *begun, std::function<void(bank_change::Consent)> redo)
 {
+    chip::Result r = bank_change::Begin(*device, &current, slot, consent, begun);
+    std::printf("OMOS: bank %u: before the change: %s, %s%s\n", slot, chip::ResultName(r), begun->marked ? "marked not finished" : "not marked",
+                begun->marked && begun->autoBoot ? ", auto-boot off until it is done" : "");
+    if (r == chip::Result::OK) {
+        settings::Loaded loaded;
+        if (begun->marked && settings::Load(*device, &loaded) == chip::Result::OK)
+            ShowLoaded(loaded);
+        return true;
+    }
+    BuildRows();
+    if (r == chip::Result::FOREIGN_DATA && consent == bank_change::Consent::ASK) {
+        changeWithConsent = std::move(redo);
+        Ask(Pending::REPLACE_FOR_CHANGE, "Replace another firmware's settings?",
+            "omos keeps track of a bank being changed in its settings, where another firmware's data is now: omos replaces it and does not import it");
+        return false;
+    }
+    if (r == chip::Result::NEWER_SETTINGS)
+        Notice(false, "Nothing was changed", NEWER_SETTINGS_HELP);
+    else if (r == chip::Result::FOREIGN_DATA || r == chip::Result::BACKUP_CONFLICT || r == chip::Result::NOT_QUALIFIED)
+        Notice(false, "Nothing was changed", std::string("this is the auto-boot bank, and auto-boot cannot be turned off first: ") + chip::ResultName(r));
+    else
+        Notice(false, "Nothing was changed", std::string("the settings could not be saved first: ") + chip::ResultName(r));
+    return false;
+}
+
+// Saves what a finished change recorded in current. With another firmware's settings kept (the owner's answer before the
+// change), it is not asked again: the names hold until the console restarts.
+bool SaveChange(const char *why, bank_change::Consent consent)
+{
+    if (consent != bank_change::Consent::WITHOUT_MARK)
+        return SaveSettings(why, consent == bank_change::Consent::REPLACE);
+    std::printf("OMOS: settings not saved (%s): another firmware's data is kept\n", why);
+    view.settingsSource = "UNSAVED";
+    return true;
+}
+
+// A change that failed: the bank keeps its mark, or without one loses its recorded hash.
+void ChangeFailed(uint8_t slot, const bank_change::Begun &begun, bank_change::Consent consent, const char *title, chip::Result r)
+{
+    if (!begun.marked) {
+        settings::RecordHash(&current, slot, nullptr);
+        SaveChange("change failed", consent);
+    }
+    Notice(false, title, std::string(chip::ResultName(r)) + ". write the bank again or erase it");
+    BuildRows();
+}
+
+void DoCopy(uint8_t from, uint8_t to, bank_change::Consent consent = bank_change::Consent::ASK)
+{
+    bank_change::Begun begun;
+    std::string name = settings::NameOf(current, from);
+    if (!BeginChange(to, consent, &begun, [from, to](bank_change::Consent answer) { DoCopy(from, to, answer); }))
+        return;
     view.mode = screen::Mode::WORKING;
     device->SetLed(chip::Led::AMBER);
     std::array<uint8_t, 32> sha{};
@@ -281,13 +353,11 @@ void DoCopy(uint8_t from, uint8_t to)
     std::printf("OMOS: copy %u -> %u: %s sha256 %s\n", from, to, chip::ResultName(r), hex);
     scans[to] = banks::BankState{};
     if (r != chip::Result::OK) {
-        Notice(false, "Copy failed", chip::ResultName(r));
-        BuildRows();
+        ChangeFailed(to, begun, consent, "Copy failed", r);
         return;
     }
-    settings::RecordHash(&current, to, sha.data());
-    settings::SetName(&current, to, settings::NameOf(current, from));
-    if (SaveSettings("copy")) {
+    bank_change::RecordWritten(&current, to, name.c_str(), sha.data(), begun);
+    if (SaveChange("copy", consent)) {
         char detail[64];
         std::snprintf(detail, sizeof(detail), "slot %u now holds slot %u's image", to, from);
         Notice(true, "Copied and checked", detail);
@@ -295,8 +365,11 @@ void DoCopy(uint8_t from, uint8_t to)
     BuildRows();
 }
 
-void DoErase(uint8_t slot)
+void DoErase(uint8_t slot, bank_change::Consent consent = bank_change::Consent::ASK)
 {
+    bank_change::Begun begun;
+    if (!BeginChange(slot, consent, &begun, [slot](bank_change::Consent answer) { DoErase(slot, answer); }))
+        return;
     view.mode = screen::Mode::WORKING;
     device->SetLed(chip::Led::AMBER);
     chip::Result r = banks::Erase(*device, slot, MakeProgress("ERASING"));
@@ -304,15 +377,11 @@ void DoErase(uint8_t slot)
     std::printf("OMOS: erase %u: %s\n", slot, chip::ResultName(r));
     scans[slot] = banks::BankState{};
     if (r != chip::Result::OK) {
-        Notice(false, "Erase failed", chip::ResultName(r));
-        BuildRows();
+        ChangeFailed(slot, begun, consent, "Erase failed", r);
         return;
     }
-    settings::RecordHash(&current, slot, nullptr);
-    settings::SetName(&current, slot, "");
-    if (current.defaultSlot == slot)
-        current.defaultSlot = 0;
-    if (SaveSettings("erase"))
+    bank_change::RecordErased(&current, slot);
+    if (SaveChange("erase", consent))
         Notice(true, "Bank erased", "it reads as empty");
     BuildRows();
 }
@@ -352,7 +421,7 @@ void DoGuardCheck()
 }
 
 // Reads the file at path and writes it into slot, then records its hash and names the bank after the file.
-void DoWrite(uint8_t slot, const std::string &path)
+void DoWrite(uint8_t slot, const std::string &path, bank_change::Consent consent = bank_change::Consent::ASK)
 {
     const chip::Slot *s = device->FindSlot(slot);
     view.mode = screen::Mode::WORKING;
@@ -367,6 +436,10 @@ void DoWrite(uint8_t slot, const std::string &path)
         Notice(false, "The file could not be read", error.empty() ? "its size changed" : error);
         return;
     }
+    bank_change::Begun begun;
+    if (!BeginChange(slot, consent, &begun, [slot, path](bank_change::Consent answer) { DoWrite(slot, path, answer); }))
+        return;
+    view.mode = screen::Mode::WORKING;
     device->SetLed(chip::Led::AMBER);
     std::array<uint8_t, 32> sha{};
     chip::Result r = banks::Write(*device, slot, image, &sha, MakeProgress("WRITING"));
@@ -376,10 +449,7 @@ void DoWrite(uint8_t slot, const std::string &path)
     std::printf("OMOS: write %u from %s: %s sha256 %s\n", slot, path.c_str(), chip::ResultName(r), hex);
     scans[slot] = banks::BankState{};
     if (r != chip::Result::OK) {
-        settings::RecordHash(&current, slot, nullptr);
-        SaveSettings("write failed");
-        Notice(false, "Write failed", chip::ResultName(r));
-        BuildRows();
+        ChangeFailed(slot, begun, consent, "Write failed", r);
         return;
     }
     // The bank takes the file's name, without its folder and extension.
@@ -387,9 +457,8 @@ void DoWrite(uint8_t slot, const std::string &path)
     if (size_t dot = name.rfind('.'); dot != std::string::npos && dot > 0)
         name.resize(dot);
     name.resize(std::min(name.size(), static_cast<size_t>(settings::NAME_LENGTH)));
-    settings::RecordHash(&current, slot, sha.data());
-    settings::SetName(&current, slot, name.c_str());
-    if (SaveSettings("write")) {
+    bank_change::RecordWritten(&current, slot, name.c_str(), sha.data(), begun);
+    if (SaveChange("write", consent)) {
         char detail[64];
         std::snprintf(detail, sizeof(detail), "slot %u now holds %s", slot, name.c_str());
         Notice(true, "Written and checked", detail);
@@ -652,6 +721,11 @@ void Answer(bool yes)
     Pending what = pending;
     pending = Pending::NONE;
     view.mode = screen::Mode::LIST;
+    if (what == Pending::REPLACE_FOR_CHANGE) {
+        std::printf("OMOS: settings: another firmware's data: %s\n", yes ? "the owner agreed to replace it" : "kept");
+        std::exchange(changeWithConsent, nullptr)(yes ? bank_change::Consent::REPLACE : bank_change::Consent::WITHOUT_MARK);
+        return;
+    }
     if (!yes)
         return;
     switch (what) {
@@ -670,6 +744,7 @@ void Answer(bool yes)
     case Pending::EEPROM_RESTORE: DoRestoreBackup(); break;
     case Pending::EEPROM_REMOVE: DoRemoveBackup(); break;
     case Pending::EEPROM_TO_DISK: DoBackupToDisk(); break;
+    case Pending::REPLACE_FOR_CHANGE:
     case Pending::NONE: break;
     }
 }
@@ -802,6 +877,11 @@ void OpenTool(int tool)
         OpenBrowser(slot);
         return;
     case screen::TOOL_COPY:
+        if (Selected().unfinished) {
+            std::printf("OMOS: copy slot %u refused: not finished\n", slot);
+            Notice(false, "This bank is not finished", UNFINISHED_HELP);
+            return;
+        }
         view.targets = CopyTargets(slot);
         if (view.targets.empty()) {
             std::printf("OMOS: copy: nowhere to copy slot %u (no other bank of its size)\n", slot);
@@ -898,6 +978,9 @@ void ListPress(Button button)
             Boot(chip::SLOT_TSOP);
         } else if (!scans[row.slot].scanned) {
             view.status = "still reading this bank";
+        } else if (row.unfinished) {
+            std::printf("OMOS: boot slot %u refused: not finished\n", row.slot);
+            Notice(false, "This bank is not finished", UNFINISHED_HELP);
         } else if (scans[row.slot].erased) {
             Notice(false, "This bank is empty", "copy an image into it first");
         } else {
@@ -909,7 +992,10 @@ void ListPress(Button button)
             OpenKeyboard();
         break;
     case Button::Y:
-        if (!row.tsop) {
+        if (!row.tsop && row.unfinished && current.defaultSlot != row.slot) {
+            std::printf("OMOS: default bank %u refused: not finished\n", row.slot);
+            Notice(false, "This bank is not finished", UNFINISHED_HELP);
+        } else if (!row.tsop) {
             current.defaultSlot = current.defaultSlot == row.slot ? 0 : row.slot;
             std::printf("OMOS: default bank %u\n", current.defaultSlot);
             if (SaveSettings("default"))
@@ -1138,10 +1224,10 @@ void PressWithoutChip(Button button)
 
 // --- Start-up
 
-// Whether the default bank holds anything (an erased one is not booted).
+// Whether the default bank holds anything (an erased one is not booted), and its last change finished.
 bool DefaultBootable()
 {
-    if (current.defaultSlot == 0 || !device->IsShown(current.layout, current.defaultSlot))
+    if (current.defaultSlot == 0 || !device->IsShown(current.layout, current.defaultSlot) || settings::IsUnfinished(current, current.defaultSlot))
         return false;
     const chip::Slot *s = device->FindSlot(current.defaultSlot);
     bool erased = true;
@@ -1209,6 +1295,9 @@ void StartDevice()
                 current.timeoutSeconds, static_cast<unsigned long>(current.sequence));
     if (loaded.sameGeneration)
         std::printf("OMOS: settings: two copies with the same generation; copy A used\n");
+    if (loaded.newerA != 0 || loaded.newerB != 0)
+        std::printf("OMOS: settings: slot A version %u, slot B version %u from a newer OMOS (0: not); nothing is saved over them\n", loaded.newerA,
+                    loaded.newerB);
     if (loaded.foreignA || loaded.foreignB)
         std::printf("OMOS: settings: slot %s%s%s holds another firmware's data; a save asks first\n", loaded.foreignA ? "A" : "",
                     loaded.foreignA && loaded.foreignB ? " and " : "", loaded.foreignB ? "B" : "");
@@ -1263,7 +1352,14 @@ int main()
 
     // The automatic boot: counts down unless a button is pressed (or held from power-on).
     if (device != nullptr && current.defaultSlot != 0) {
-        if (!DefaultBootable()) {
+        if (chipSettings.newerA != 0 || chipSettings.newerB != 0) {
+            // The settings read are older than the ones a newer OMOS wrote: the bank they name may have changed since.
+            std::printf("OMOS: auto-boot: off, the settings are from a newer OMOS\n");
+            view.status = "auto-boot off: the settings are from a newer omos";
+        } else if (settings::IsUnfinished(current, current.defaultSlot)) {
+            std::printf("OMOS: auto-boot: slot %u is not finished\n", current.defaultSlot);
+            view.status = "the auto-boot bank is not finished: write it again or erase it";
+        } else if (!DefaultBootable()) {
             std::printf("OMOS: auto-boot: slot %u is empty or not shown\n", current.defaultSlot);
             view.status = "the auto-boot bank is empty";
         } else {

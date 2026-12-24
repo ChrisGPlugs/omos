@@ -33,13 +33,19 @@ struct Register {
     Register(const char *name, std::function<void()> f) { Tests().emplace_back(name, std::move(f)); }
 };
 
-// Runs every registered test, or those whose names contain one of the arguments; --sampled and --list as test_main.cpp says.
+// Runs every registered test, or those whose names contain one of the arguments; --sampled, --share and --list as test_main.cpp says.
 inline int RunTests(int argc, char **argv)
 {
     std::vector<std::string> names;
+    unsigned share = 0, shares = 1, index = 0;
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--sampled") == 0) {
             sampled = true;
+        } else if (std::sscanf(argv[i], "--share=%u/%u", &share, &shares) == 2) {
+            if (share >= shares) {
+                std::printf("--share=K/N: K from 0 to N - 1\n");
+                return 1;
+            }
         } else if (std::strcmp(argv[i], "--list") == 0) {
             for (auto &entry : Tests())
                 std::printf("%s\n", entry.first);
@@ -53,7 +59,7 @@ inline int RunTests(int argc, char **argv)
         bool wanted = names.empty();
         for (const std::string &n : names)
             wanted = wanted || std::strstr(name, n.c_str()) != nullptr;
-        if (!wanted)
+        if (!wanted || index++ % shares != share)
             continue;
         int before = failures;
         test();

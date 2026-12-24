@@ -82,27 +82,8 @@ chip::Result Copy(chip::Chip &driver, uint8_t from, uint8_t to, std::array<uint8
 chip::Result Write(chip::Chip &driver, uint8_t slot, const std::vector<uint8_t> &image, std::array<uint8_t, 32> *sha256,
                      const Progress &progress)
 {
-    const chip::Slot *dst = driver.FindSlot(slot);
-    if (dst == nullptr || !driver.IsUserSlot(slot))
-        return chip::Result::PROTECTED;
-    if (image.size() != dst->size)
-        return chip::Result::OUT_OF_RANGE;
-    if (progress)
-        progress("ERASING", 0, dst->size);
-    if (chip::Result r = driver.EraseRange(dst->offset, dst->size); r != chip::Result::OK)
+    if (chip::Result r = bank_change::WriteImage(driver, slot, image, progress); r != chip::Result::OK)
         return r;
-    for (uint32_t done = 0; done < dst->size; done += CHUNK) {
-        if (chip::Result r = driver.Program(dst->offset + done, image.data() + done, CHUNK); r != chip::Result::OK)
-            return r;
-        if (progress)
-            progress("WRITING", done + CHUNK, dst->size);
-    }
-    for (uint32_t done = 0; done < dst->size; done += CHUNK) {
-        if (chip::Result r = driver.Verify(dst->offset + done, image.data() + done, CHUNK); r != chip::Result::OK)
-            return r;
-        if (progress)
-            progress("CHECKING", done + CHUNK, dst->size);
-    }
     *sha256 = ToArray(xodk::crypto::hash::HashBytesSHA256(std::as_bytes(std::span(image))));
     return chip::Result::OK;
 }
@@ -128,6 +109,8 @@ Verdict Verify(chip::Chip &driver, const settings::Settings &settings, uint8_t s
 {
     if (Scan(driver, slot, state, progress) != chip::Result::OK)
         return Verdict::READ_FAILED;
+    if (settings::IsUnfinished(settings, slot))
+        return Verdict::NOT_FINISHED;
     const uint8_t *recorded = nullptr;
     if (!settings::RecordedHash(settings, slot, &recorded))
         return Verdict::NO_RECORD;
@@ -140,6 +123,7 @@ const char *VerdictName(Verdict verdict)
     case Verdict::MATCHES: return "MATCHES ITS RECORD";
     case Verdict::DIFFERS: return "DIFFERS FROM ITS RECORD";
     case Verdict::NO_RECORD: return "NO RECORD TO CHECK AGAINST";
+    case Verdict::NOT_FINISHED: return "NOT FINISHED: WRITE IT AGAIN OR ERASE IT";
     case Verdict::READ_FAILED: return "COULD NOT BE READ";
     }
     return "?";

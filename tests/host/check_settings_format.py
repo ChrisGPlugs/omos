@@ -19,6 +19,10 @@ cases = [
     dict(sequence=0xFFFFFFFF, layout=omos_settings.LAYOUT_ONE_MB, default_slot=9, timeout=0, names={9: "X" * 40}),
 ]
 failures = 0
+if len(omos_settings.UNFINISHED_MARK) != omos_settings.HASH_BYTES or omos_settings.UNFINISHED_MARK.decode() not in open(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "settings", "settings.hpp")).read():
+    failures += 1
+    print("FAIL the unfinished mark differs between settings.hpp and omos_settings.py")
 with tempfile.TemporaryDirectory() as tmp:
     path = os.path.join(tmp, "record.bin")
     for case in cases:

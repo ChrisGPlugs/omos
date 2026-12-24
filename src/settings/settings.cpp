@@ -8,6 +8,9 @@
 //   32 7 names of 32 bytes (slots 3-9), zero-terminated printable ASCII
 //   256 7 recorded hashes of 16 bytes (slots 3-9): the first half of the bank's SHA-256 when it was written, 0: none
 //   368-511 reserved (0)
+// A hash field holding the text "OMOS-UNFINISHED!" is the unfinished mark: the bank's last change did not finish.
+// What every later version keeps, so that this one can recognise it and leave it alone (NewerVersion): a record's magic,
+// version, size and CRC-32 of bytes 16 to size - 1; an envelope's magic, version, header CRC at 0x3C and commit byte.
 // The Xenium wraps the record in a 16 KiB envelope per slot (settings.hpp's ENVELOPE_ constants, docs/settings_format.md):
 //   0x00 u32 magic "OMSE"  0x04 u16 version (1)  0x06 u16 header length (64)  0x08 u32 generation
 //   0x0C u16 payload length  0x0E u16 flags (bit 0: EEPROM backup present)  0x10 u32 payload CRC-32
@@ -103,6 +106,8 @@ bool RecordedHash(const Settings &settings, uint8_t slot, const uint8_t **hash)
 {
     if (!chip::IsSettingsSlot(slot))
         return false;
+    if (IsUnfinished(settings, slot))
+        return false;
     const auto &h = settings.hashes[slot - 3u];
     for (uint8_t b : h) {
         if (b != 0) {
@@ -121,6 +126,17 @@ void RecordHash(Settings *settings, uint8_t slot, const uint8_t *sha256)
     h.fill(0);
     if (sha256)
         std::memcpy(h.data(), sha256, h.size());
+}
+
+bool IsUnfinished(const Settings &settings, uint8_t slot)
+{
+    return chip::IsSettingsSlot(slot) && std::memcmp(settings.hashes[slot - 3u].data(), UNFINISHED_MARK, RECORDED_HASH_BYTES) == 0;
+}
+
+void MarkUnfinished(Settings *settings, uint8_t slot)
+{
+    if (chip::IsSettingsSlot(slot))
+        std::memcpy(settings->hashes[slot - 3u].data(), UNFINISHED_MARK, RECORDED_HASH_BYTES);
 }
 
 void Encode(const Settings &settings, uint8_t *record)
@@ -245,12 +261,49 @@ chip::Result ReadSlots(chip::Chip &chip, std::vector<uint8_t> *a, std::vector<ui
     return chip.Read(slots[1], b->data(), size);
 }
 
+// The version of the record at record (available bytes long) when a newer OMOS wrote it whole, else 0. A torn or damaged one
+// is not newer: its CRC is wrong.
+uint16_t NewerRecord(const uint8_t *record, uint32_t available)
+{
+    uint16_t version = Get16(record + 4), size = Get16(record + 6);
+    if (Get32(record) != MAGIC || version <= VERSION || size <= 16 || size > available)
+        return 0;
+    return Get32(record + 12) == Crc32(record + 16, size - 16u) ? version : 0;
+}
+
+// The same for the slot at address, whose first bytes ReadSlots gave: a newer envelope, or a newer record in one of ours.
+chip::Result NewerVersion(chip::Chip &chip, uint32_t address, const std::vector<uint8_t> &bytes, uint16_t *version)
+{
+    *version = 0;
+    const uint8_t *slot = bytes.data();
+    if (!chip.SettingsEnvelope()) {
+        if (Get32(slot) != MAGIC || Get16(slot + 4) <= VERSION)
+            return chip::Result::OK;
+        std::vector<uint8_t> whole(chip.SettingsSlotSize());  // a newer record may be longer than ours
+        if (chip::Result r = chip.Read(address, whole.data(), static_cast<uint32_t>(whole.size())); r != chip::Result::OK)
+            return r;
+        *version = NewerRecord(whole.data(), static_cast<uint32_t>(whole.size()));
+        return chip::Result::OK;
+    }
+    if (slot[ENVELOPE_COMMIT] != COMMITTED || Get32(slot) != ENVELOPE_MAGIC || Get32(slot + 0x3C) != Crc32(slot, 0x3C))
+        return chip::Result::OK;
+    if (Get16(slot + 0x04) > ENVELOPE_VERSION)
+        *version = Get16(slot + 0x04);
+    else
+        *version = NewerRecord(slot + ENVELOPE_PAYLOAD, ENVELOPE_PAYLOAD_MAX);
+    return chip::Result::OK;
+}
+
 }  // namespace
 
 chip::Result Load(chip::Chip &chip, Loaded *loaded)
 {
     std::vector<uint8_t> a, b;
     if (chip::Result r = ReadSlots(chip, &a, &b); r != chip::Result::OK)
+        return r;
+    if (chip::Result r = NewerVersion(chip, chip.SettingsSlots()[0], a, &loaded->newerA); r != chip::Result::OK)
+        return r;
+    if (chip::Result r = NewerVersion(chip, chip.SettingsSlots()[1], b, &loaded->newerB); r != chip::Result::OK)
         return r;
     Settings sa{}, sb{};
     uint16_t flagsA = 0, flagsB = 0;
@@ -367,11 +420,13 @@ chip::Result SaveCopy(chip::Chip &chip, const Loaded &now, const Settings &setti
 
 }  // namespace
 
-chip::Result Save(chip::Chip &chip, const Settings &settings, uint32_t *written, bool replaceForeign)
+chip::Result Save(chip::Chip &chip, const Settings &settings, uint32_t *written, bool replaceForeign, bool replaceNewer)
 {
     Loaded now{};
     if (chip::Result r = Load(chip, &now); r != chip::Result::OK)
         return r;
+    if ((now.newerA || now.newerB) && !replaceNewer)
+        return chip::Result::NEWER_SETTINGS;
     if (now.backupConflict)  // which backup to carry forward is the owner's to settle, by a removal
         return chip::Result::BACKUP_CONFLICT;
     return SaveCopy(chip, now, settings, written, replaceForeign, BackupPlan::KEEP, nullptr);
@@ -393,6 +448,8 @@ chip::Result StoreBackup(chip::Chip &chip, const Backup &image, bool replace, bo
     Loaded now{};
     if (chip::Result r = Load(chip, &now); r != chip::Result::OK)
         return r;
+    if (now.newerA || now.newerB)
+        return chip::Result::NEWER_SETTINGS;
     if (now.backupConflict)
         return chip::Result::BACKUP_CONFLICT;
     if (now.backup && now.backupImage == image) {
@@ -417,6 +474,8 @@ chip::Result RemoveBackup(chip::Chip &chip, Removal *removal)
     Loaded now{};
     if (chip::Result r = Load(chip, &now); r != chip::Result::OK)
         return r;
+    if (now.newerA || now.newerB)
+        return chip::Result::NEWER_SETTINGS;
     if (!now.backup && !now.backupConflict && !now.backupResidual) {
         report.nothingToRemove = true;
         if (removal)

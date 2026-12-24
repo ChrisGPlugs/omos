@@ -43,6 +43,7 @@ struct Row {
     bool scanned = false, erased = false;
     std::string hash;        // the first 4 bytes of its SHA-256, in hex
     bool isDefault = false;
+    bool unfinished = false;   // its last change did not finish: not to be booted
     bool hashRecorded = false;
     bool tsop = false;       // the console's own flash (slot 0)
 };
@@ -66,7 +67,7 @@ constexpr int KEY_ROWS = 6, KEY_COLUMNS = 13;
 [[nodiscard]] char KeyAt(int row, int column);
 
 // What a settings slot holds, as the SETTINGS tab shows it.
-enum class SlotState : uint8_t { GOOD, ERASED, FOREIGN, BAD };
+enum class SlotState : uint8_t { GOOD, ERASED, FOREIGN, NEWER, BAD };
 
 struct View {
     Mode mode = Mode::LIST;

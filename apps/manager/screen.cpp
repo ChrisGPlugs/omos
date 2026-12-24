@@ -251,6 +251,9 @@ void DrawBanks(ui::Panel &panel, const View &view)
             detail = "THE CONSOLE'S OWN BIOS";
         } else if (!row.scanned) {
             detail = "READING...";
+        } else if (row.unfinished) {
+            detail = "NOT FINISHED: WRITE IT AGAIN OR ERASE IT";
+            detailColour = AMBER;
         } else if (row.erased) {
             detail = "EMPTY";
         } else {
@@ -270,6 +273,7 @@ const char *SlotText(SlotState state)
     case SlotState::GOOD: return "GOOD OMOS COPY";
     case SlotState::ERASED: return "ERASED";
     case SlotState::FOREIGN: return "ANOTHER FIRMWARE'S DATA";
+    case SlotState::NEWER: return "FROM A NEWER OMOS";
     default: return "OMOS, NOT GOOD";
     }
 }

@@ -42,6 +42,7 @@ const char *ResultName(Result result)
     case Result::BACKUP_CONFLICT: return "TWO CONFLICTING EEPROM BACKUPS";
     case Result::BACKUP_DIFFERS: return "A DIFFERENT EEPROM BACKUP IS STORED";
     case Result::NOT_USABLE: return "NOT A USABLE EEPROM";
+    case Result::NEWER_SETTINGS: return "SETTINGS FROM A NEWER OMOS";
     }
     return "?";
 }

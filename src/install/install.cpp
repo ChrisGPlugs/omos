@@ -275,6 +275,11 @@ int CompareVersions(const std::string &a, const std::string &b)
 
 uint16_t StoredSettingsFormat(chip::Chip &chip)
 {
+    settings::Loaded loaded{};
+    if (settings::Load(chip, &loaded) != chip::Result::OK)
+        return 0;
+    if (loaded.newerA || loaded.newerB)
+        return std::max(loaded.newerA, loaded.newerB);
     uint16_t highest = 0;
     for (uint32_t slot : chip.SettingsSlots()) {
         uint8_t head[settings::ENVELOPE_PAYLOAD + 8] = {};
@@ -305,7 +310,7 @@ bool ForeignSettingsData(chip::Chip &chip)
     return loaded.foreignA || loaded.foreignB;
 }
 
-chip::Result ResetSettings(chip::Chip &chip, const Log &log, bool replaceForeign)
+chip::Result ResetSettings(chip::Chip &chip, const Log &log, bool replaceForeign, bool replaceNewer)
 {
     ScopeKeeper scope(chip, chip::WriteScope::SETTINGS);
     if (!chip.SettingsEnvelope()) {
@@ -319,7 +324,7 @@ chip::Result ResetSettings(chip::Chip &chip, const Log &log, bool replaceForeign
     }
     // The defaults first, as a new copy in the slot without the newest good one; only then the other slot erased.
     uint32_t written = 0;
-    chip::Result r = settings::Save(chip, settings::Settings{}, &written, replaceForeign);
+    chip::Result r = settings::Save(chip, settings::Settings{}, &written, replaceForeign, replaceNewer);
     log(Format("settings: defaults written to slot %#08x: %s", static_cast<unsigned>(written), chip::ResultName(r)));
     if (r != chip::Result::OK)
         return r;

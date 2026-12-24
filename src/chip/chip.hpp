@@ -65,6 +65,7 @@ enum class Result : uint8_t {
     BACKUP_CONFLICT,    // both settings copies have the same generation and different backups: only a removal ends it
     BACKUP_DIFFERS,     // a different backup is stored: replaced only with the owner's second yes
     NOT_USABLE,         // the image to store is blank or all zero
+    NEWER_SETTINGS,     // the settings were written by a newer OMOS, in a format this one does not read: not overwritten
 };
 [[nodiscard]] const char *ResultName(Result result);
 

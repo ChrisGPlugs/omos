@@ -54,12 +54,38 @@ public:
 
     void Write(uint32_t offset, uint8_t value) override
     {
+        flashWrites++;
+        if (!powered)
+            return;  // after a power cut nothing reaches the flash
+        if (writesUntilCut > 0 && --writesUntilCut == 0) {
+            powered = false;
+            if (!tearAtCut)
+                return;  // the cut write is lost
+            tearing = true;  // the cut write lands half done
+        }
+        WriteFlash(offset, value);
+        tearing = false;
+    }
+
+    // The console is turned off and on: the flash back at its data, the CPLD at its power-on bank, power back.
+    void PowerCycle()
+    {
+        powered = true;
+        writesUntilCut = -1;
+        idMode = programNext = eraseArmed = false;
+        cycle = 1;
+        registerControl = disabled = false;
+        bankSelect = 3;
+    }
+
+    void WriteFlash(uint32_t offset, uint8_t value)
+    {
         uint32_t address = Address(offset);
         uint32_t command = address & 0xFFFF;
         if (programNext) {
             programNext = false;
             if (Writable(address)) {
-                flash[address] &= value;
+                flash[address] &= tearing ? static_cast<uint8_t>(value | 0xF0) : value;
                 operations.push_back({'P', address, 1});
             }
             return;
@@ -96,7 +122,7 @@ public:
                 uint32_t size = value == 0x30 ? 0x1000 : 0x10000;
                 uint32_t start = address & ~(size - 1);
                 if (Writable(start) && !(stuckSector >= start && stuckSector < start + size)) {
-                    std::fill(flash.begin() + start, flash.begin() + start + size, 0xFF);
+                    std::fill(flash.begin() + start, flash.begin() + start + (tearing ? size / 2 : size), 0xFF);
                     operations.push_back({value == 0x30 ? 'S' : 'B', start, size});
                 }
             }
@@ -137,9 +163,14 @@ public:
     uint8_t bankSelect = 3;
     bool wp = true, tbl = true;  // the pins high: writes allowed
     uint8_t cpldId = 0x11, flashDevice = 0x5B;  // the 1 MB build: CPLD 0x11, SST49LF080A (0x4C would be the 2 MB SST49LF160C)
+    long flashWrites = 0;        // flash write cycles seen
+    long writesUntilCut = -1;    // > 0: the power goes at this flash write cycle (counted from 1)
+    bool tearAtCut = false;      // the cut write lands half done (an erase: its first half; a program: its low four bits)
+    bool powered = true;
     uint32_t stuckSector = UINT32_MAX;  // a worn sector: an erase that covers it leaves its block as it was (for the tests)
 
 private:
+    bool tearing = false;  // the write being applied is the cut one
     bool idMode = false, programNext = false, eraseArmed = false;
     int cycle = 1;
     uint32_t clock = 0;

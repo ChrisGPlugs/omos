@@ -294,6 +294,8 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
         screen.Print("WARNING: THIS OMOS READS SETTINGS FORMAT %u; THE CHIP HOLDS FORMAT %u.", static_cast<unsigned>(loaded.manifest.settingsFormat),
                      static_cast<unsigned>(storedSettings));
         screen.Print("KEPT, THEY MAY NOT BE READ. RESET, OMOS STARTS FROM ITS DEFAULTS.");
+        if (storedSettings > settings::VERSION)
+            screen.Print("A NEWER OMOS WROTE THEM. THIS OMOS WILL NOT SAVE OVER THEM; A RESET ALSO LOSES AN EEPROM BACKUP STORED IN THEM.");
         if (Confirm(screen, "RESET THE SETTINGS?", "NO, KEEP THE SETTINGS", "YES, RESET THEM")) {
             resetSettings = Confirm(screen, "ERASE THE SETTINGS? BANK NAMES AND HASHES ARE LOST.", "NO, KEEP THEM", "YES, ERASE THE SETTINGS");
         }
@@ -409,7 +411,7 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
     }
     if (resetSettings || replaceForeign) {
         // Slot A first (the defaults), then B erased only after A verified.
-        chip::Result r = install::ResetSettings(chip, LogLine, replaceForeign);
+        chip::Result r = install::ResetSettings(chip, LogLine, replaceForeign, resetSettings);
         if (r != chip::Result::OK && chip.Faulted())
             Halt(screen, std::string("SETTINGS RESET: ") + chip::ResultName(r));
         if (r != chip::Result::OK)
@@ -442,11 +444,11 @@ void ShowChip(layout::ToolScreen &screen, const chip::Identity &identity, const 
     screen.PrintTo(TAB_CHIP, "OMOS ON THE CHIP: %s", version.c_str());
     settings::Loaded loaded;
     if (settings::Load(chip, &loaded) == chip::Result::OK) {
-        auto state = [](bool good, settings::Contents contents, bool foreign) {
-            return good ? "GOOD OMOS COPY" : contents == settings::Contents::ERASED ? "ERASED" : foreign ? "ANOTHER FIRMWARE'S DATA" : "OMOS, NOT GOOD";
+        auto state = [](bool good, settings::Contents contents, bool foreign, bool newer) {
+            return good ? "GOOD OMOS COPY" : newer ? "FROM A NEWER OMOS" : contents == settings::Contents::ERASED ? "ERASED" : foreign ? "ANOTHER FIRMWARE'S DATA" : "OMOS, NOT GOOD";
         };
-        screen.PrintTo(TAB_CHIP, "SETTINGS A 0x%06lX: %s", static_cast<unsigned long>(chip.SettingsSlots()[0]), state(loaded.goodA, loaded.contentsA, loaded.foreignA));
-        screen.PrintTo(TAB_CHIP, "SETTINGS B 0x%06lX: %s", static_cast<unsigned long>(chip.SettingsSlots()[1]), state(loaded.goodB, loaded.contentsB, loaded.foreignB));
+        screen.PrintTo(TAB_CHIP, "SETTINGS A 0x%06lX: %s", static_cast<unsigned long>(chip.SettingsSlots()[0]), state(loaded.goodA, loaded.contentsA, loaded.foreignA, loaded.newerA != 0));
+        screen.PrintTo(TAB_CHIP, "SETTINGS B 0x%06lX: %s", static_cast<unsigned long>(chip.SettingsSlots()[1]), state(loaded.goodB, loaded.contentsB, loaded.foreignB, loaded.newerB != 0));
         if (chip.SettingsEnvelope()) {
             screen.PrintTo(TAB_CHIP, "EEPROM BACKUP: %s", loaded.backupConflict ? "TWO CONFLICTING BACKUPS" : loaded.backup ? "STORED"
                                                          : loaded.backupResidual ? "REMOVAL NOT FINISHED" : "NONE");

@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: 2026 OMOS contributors
+//
+// Changing a user bank safely (bank_change.hpp).
+
+#include "bank_change.hpp"
+
+namespace omos::bank_change {
+
+namespace {
+
+constexpr uint32_t CHUNK = 0x4000;  // program and compare in 16 KiB pieces, reporting progress after each
+
+}  // namespace
+
+chip::Result Begin(chip::Chip &chip, settings::Settings *current, uint8_t slot, Consent consent, Begun *begun)
+{
+    *begun = Begun{};
+    begun->autoBoot = current->defaultSlot == slot;
+    settings::Settings marked = *current;
+    settings::SetName(&marked, slot, "");
+    settings::MarkUnfinished(&marked, slot);
+    if (begun->autoBoot)
+        marked.defaultSlot = 0;
+    chip::Result saved = settings::Save(chip, marked, &begun->written, consent == Consent::REPLACE);
+    settings::Loaded stored{};
+    if (chip::Result r = settings::Load(chip, &stored); r != chip::Result::OK)
+        return saved != chip::Result::OK ? saved : r;
+    if (saved == chip::Result::OK) {
+        begun->marked = true;
+        *current = stored.settings;
+        return chip::Result::OK;
+    }
+    if (saved == chip::Result::FOREIGN_DATA && consent != Consent::WITHOUT_MARK)
+        return saved;
+    bool mayGoOn = saved == chip::Result::FOREIGN_DATA || saved == chip::Result::BACKUP_CONFLICT || saved == chip::Result::NOT_QUALIFIED;
+    return mayGoOn && stored.settings.defaultSlot != slot ? chip::Result::OK : saved;
+}
+
+chip::Result WriteImage(chip::Chip &chip, uint8_t slot, const std::vector<uint8_t> &image, const Progress &progress)
+{
+    const chip::Slot *bank = chip.FindSlot(slot);
+    if (bank == nullptr || !chip.IsUserSlot(slot))
+        return chip::Result::PROTECTED;
+    if (image.size() != bank->size)
+        return chip::Result::OUT_OF_RANGE;
+    if (progress)
+        progress("ERASING", 0, bank->size);
+    if (chip::Result r = chip.EraseRange(bank->offset, bank->size); r != chip::Result::OK)
+        return r;
+    for (uint32_t done = 0; done < bank->size; done += CHUNK) {
+        if (chip::Result r = chip.Program(bank->offset + done, image.data() + done, CHUNK); r != chip::Result::OK)
+            return r;
+        if (progress)
+            progress("WRITING", done + CHUNK, bank->size);
+    }
+    for (uint32_t done = 0; done < bank->size; done += CHUNK) {
+        if (chip::Result r = chip.Verify(bank->offset + done, image.data() + done, CHUNK); r != chip::Result::OK)
+            return r;
+        if (progress)
+            progress("CHECKING", done + CHUNK, bank->size);
+    }
+    return chip::Result::OK;
+}
+
+void RecordWritten(settings::Settings *current, uint8_t slot, const char *name, const uint8_t *sha256, const Begun &begun)
+{
+    settings::RecordHash(current, slot, sha256);
+    settings::SetName(current, slot, name);
+    if (begun.autoBoot)
+        current->defaultSlot = slot;
+}
+
+void RecordErased(settings::Settings *current, uint8_t slot)
+{
+    settings::RecordHash(current, slot, nullptr);
+    settings::SetName(current, slot, "");
+    if (current->defaultSlot == slot)
+        current->defaultSlot = 0;
+}
+
+}  // namespace omos::bank_change

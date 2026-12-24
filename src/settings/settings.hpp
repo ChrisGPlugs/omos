@@ -55,6 +55,13 @@ struct Settings {
 [[nodiscard]] bool RecordedHash(const Settings &settings, uint8_t slot, const uint8_t **hash);
 void RecordHash(Settings *settings, uint8_t slot, const uint8_t *sha256);  // nullptr: forget it
 
+// The unfinished mark (decision 62): this text in the slot's hash field while its bank is being changed. A bank that has it
+// was not finished (the power went, or the flash failed): it must be written again or erased, and is never booted. It is
+// no hash: RecordedHash says none. RecordHash clears it.
+constexpr char UNFINISHED_MARK[RECORDED_HASH_BYTES + 1] = "OMOS-UNFINISHED!";
+[[nodiscard]] bool IsUnfinished(const Settings &settings, uint8_t slot);
+void MarkUnfinished(Settings *settings, uint8_t slot);
+
 // The name of slot (3-9), or "".
 [[nodiscard]] const char *NameOf(const Settings &settings, uint8_t slot);
 void SetName(Settings *settings, uint8_t slot, const char *name);
@@ -91,6 +98,9 @@ struct Loaded {
     // A slot holding data that is neither erased nor OMOS's, and that no good copy declares OMOS's (FLAG_OTHER_SLOT_OMOS):
     // another firmware's, which a write may replace only with the owner's yes.
     bool foreignA, foreignB;
+    // A slot holding a whole copy in a newer OMOS's format: its version, else 0. Its settings cannot be read, so the
+    // settings above may be out of date; nothing is saved over it (NEWER_SETTINGS) and nothing auto-boots.
+    uint16_t newerA = 0, newerB = 0;
     // The EEPROM backup (envelope chips only).
     bool backup = false;          // the copy taken holds one (its CRC matched); backupImage has its bytes
     Backup backupImage{};         // never shown or logged
@@ -105,8 +115,10 @@ struct Loaded {
 // never touched. A target slot holding another firmware's data is refused (FOREIGN_DATA) unless replaceForeign: the
 // owner agreed to replace it. *written gets the slot used. The newest good copy's EEPROM backup, if any, goes into the new
 // copy byte for byte; with conflicting backups (Loaded::backupConflict) nothing is written (BACKUP_CONFLICT): only
-// RemoveBackup may end that.
-[[nodiscard]] chip::Result Save(chip::Chip &chip, const Settings &settings, uint32_t *written = nullptr, bool replaceForeign = false);
+// RemoveBackup may end that. With a newer OMOS's copy in either slot nothing is written (NEWER_SETTINGS), here and in
+// StoreBackup and RemoveBackup, unless replaceNewer: the owner agreed to reset the settings (the flash tool).
+[[nodiscard]] chip::Result Save(chip::Chip &chip, const Settings &settings, uint32_t *written = nullptr, bool replaceForeign = false,
+                                bool replaceNewer = false);
 
 // Stores image as the EEPROM backup (design 3.1) in one ordinary save of the current settings, read back and checked.
 // The caller has the owner's yes and has checked the image (two agreeing reads, eeprom::Validate().Usable()); a blank or

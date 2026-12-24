@@ -12,6 +12,7 @@
 
 #include "../../src/settings/settings.hpp"
 #include "../../src/chip/chip.hpp"
+#include "../../src/bank_change/bank_change.hpp"
 
 namespace omos::banks {
 
@@ -40,7 +41,7 @@ using Progress = std::function<void(const char *step, uint32_t done, uint32_t to
 [[nodiscard]] chip::Result Erase(chip::Chip &driver, uint8_t slot, const Progress &progress);
 
 // What Verify found.
-enum class Verdict : uint8_t { MATCHES, DIFFERS, NO_RECORD, READ_FAILED };
+enum class Verdict : uint8_t { MATCHES, DIFFERS, NO_RECORD, NOT_FINISHED, READ_FAILED };
 // Hashes slot again and compares the first 16 bytes with the hash the settings recorded when it was written.
 [[nodiscard]] Verdict Verify(chip::Chip &driver, const settings::Settings &settings, uint8_t slot, BankState *state, const Progress &progress);
 [[nodiscard]] const char *VerdictName(Verdict verdict);
