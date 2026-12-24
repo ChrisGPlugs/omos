@@ -138,7 +138,7 @@ console's own flash (TSOP), and:
 
 | Button | Does |
 |---|---|
-| A | boots the bank: its slot into 0xEF, then a restart (an empty bank is refused) |
+| A | boots the bank: its slot into 0xEF, then a restart (an empty or not finished bank is refused) |
 | X | renames the bank on an on-screen keyboard (START saves, BACK cancels) |
 | Y | makes it the default bank (Y again: no default) |
 | START | the bank's tools: copy into another bank of its size (not on the 1 MB Aladdin, which has one user bank), erase, verify against the hash recorded when it was written, check the flash guard; each asks first |
@@ -150,10 +150,13 @@ applies: back it up into the modchip, restore it to this console (a copy of the 
 finish a removal, and save a copy to the hard disk. Each asks first; B answers no. The 1 MB Aladdin keeps no backup in its settings
 ([`docs/decisions.md`](docs/decisions.md) 48-49).
 
-**Bank sizes in 0.1.0:** from the console every user bank is 256 KiB, and BIOS images must be 256 KiB. The manager reads the settings'
+**Bank sizes in 0.1.x:** from the console every user bank is 256 KiB, and BIOS images must be 256 KiB. The manager reads the settings'
 layout but has no way to change it, and the browser refuses other sizes. The driver and the manager also handle the Xenium's 512 KiB and
 1 MiB layouts, but only an image packed on the PC with `omos_pack.py --layout` (as below) has one. Those layouts are tested in xemu only,
 never on hardware, and choosing them on the console is planned for a future milestone (decision 58).
+
+**If the power goes while a bank is written, copied over or erased**, the bank shows NOT FINISHED: WRITE IT AGAIN OR ERASE IT. OMOS does
+not boot it, by itself or with A, until that is done; auto-boot is off if it pointed there, and Y sets it again (decision 62).
 
 With a default bank set, the manager first counts down (the settings' timeout) and boots it, unless a button is pressed or held.
 
@@ -172,7 +175,8 @@ tests try every protected sector; the manager's guard check tries again on the c
 Since the common Xenium driver ([`docs/decisions.md`](docs/decisions.md) 34-43): 0x1C0000-0x1FFFFF is never written but for the two
 settings slots, which every build writes (decision 50; `OMOS_SETTINGS_WRITES=0` builds one that refuses them). Each
 slot holds a settings envelope ([`docs/settings_format.md`](docs/settings_format.md)); another firmware's data there is replaced only
-with the owner's yes, and `tools/tests/xemu/test_power_cut.py` cuts the power during a save. Every bank switch is
+with the owner's yes, and `tools/tests/xemu/test_power_cut.py` cuts the power during a save
+(`test_bank_power_cut.py`: while a bank is written). Every bank switch is
 primed, read back and undone after. Each xemu suite runs its cases on the board profiles
 they apply to (`xemu`, `genuine-ice`, `openxenium-legacy`, `aladdin1mb`; `--profiles` picks some): `test_xenium_driver.py` runs the
 driver's guest test on the three Xenium profiles, `test_diag.py` the read-only diagnostic (`apps/diag/`).

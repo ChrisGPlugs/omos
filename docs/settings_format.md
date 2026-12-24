@@ -67,7 +67,7 @@ after everything before it has been verified.
 and payload CRC; the record decodes (its own checks below); no unknown flag; the EEPROM CRC matching when bit 0 is set,
 and FFFFFFFF with the area all FF when it is not; the payload area past the payload, the header's reserved bytes and
 0x3F00-0x3FFE all FF. A load reads all 16 KiB of each slot (both sectors of A). Another envelope version is not a good
-copy for this build.
+copy for this build, and a newer one is kept (see "A newer version" below).
 
 **Flag bit 1** (an OMOS addition to the accepted draft): set when the slot not being written was erased, held OMOS
 data, or held another firmware's data the owner agreed to replace. A power cut while that slot is later rewritten can
@@ -99,7 +99,7 @@ envelope and no backup.
 | 18 | 2 | auto-boot timeout, seconds (0-60): how long a button press can stop it |
 | 20 | 12 | reserved, 0 |
 | 32 | 7 x 32 | the names of slots 3-9: printable ASCII, zero-terminated (31 characters at most) |
-| 256 | 7 x 16 | slots 3-9: the first 16 bytes of the bank's SHA-256 when OMOS or the packer last wrote it; all zero means none |
+| 256 | 7 x 16 | slots 3-9: the first 16 bytes of the bank's SHA-256 when OMOS or the packer last wrote it; all zero means none; the text `OMOS-UNFINISHED!` is the unfinished mark (below) |
 | 368 | 144 | reserved, 0 |
 
 A copy is **good** when its magic, version, size and CRC match, every field is in range (a valid layout, a default
@@ -107,6 +107,19 @@ bank the layout shows or 0, a timeout of at most 60, names terminated and printa
 record with reserved bytes set belongs to a later version and is not read as this one.
 
 On the Aladdin the rest of each sector stays erased (0xFF); on the Xenium the record is the envelope's payload.
+
+**The unfinished mark** (decision 62, since 0.1.1): the 16 ASCII bytes `OMOS-UNFINISHED!` in a slot's hash field say that the bank was
+being written, copied over or erased and that this did not finish. OMOS saves it, with the bank's name cleared and auto-boot off when it
+pointed there, before it touches the bank, and clears it only when the bank was written and compared, or erased. A marked bank is not
+booted, not auto-booted, not made the default and not copied. The format's version stays 1: OMOS 0.1.0 reads such a record as an ordinary
+hash that does not match the bank.
+
+**A newer version** (decision 63, since 0.1.1): so that an older OMOS can recognise settings it does not understand, every later format
+keeps, for a record, the magic, version, size and the CRC-32 of bytes 16 to size - 1; for an envelope, the magic, version, the header
+CRC at 0x3C over 0x0000-0x003B, and the commit byte. A whole copy (its CRC right) with a higher version is never overwritten: every save
+stops with `NEWER_SETTINGS`, no bank is changed and nothing auto-boots, as the older copy OMOS can read may be out of date. Only the
+owner's yes to the flash tool's settings reset replaces it. A torn or damaged one is an ordinary bad copy. OMOS 0.1.0 does not know
+this rule and overwrites it.
 
 ## Reading and writing
 
@@ -141,5 +154,7 @@ the defaults written, B stays erased until the first save. OMOS's earlier test-o
   order; a power cut at every flash write cycle of a save, the cut write lost or torn (half an erase, half a byte's
   bits), in both directions: after power-on the old copy or the new one wins, the other slot keeps every byte, and the
   next save works.
+- `tests/host/test_bank_change.cpp`: the unfinished mark, a power cut at every flash write cycle of a bank's write and erase on both
+  chips, what stops a change before it starts, and settings from a newer OMOS.
 - `tests/host/check_settings_format.py`: the Python and C++ decoders agree on records and envelopes, and refuse the
   same damaged ones.

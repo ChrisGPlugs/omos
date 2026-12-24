@@ -571,3 +571,26 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
       froze. The same cut then passed 40 of 40, ten times with the old and the new harness on each build. The cause is not known; a new
       failure of this kind should be looked into, not only run again. `hdd_security` and the EEPROM `library` case were run again after
       mistakes in how the run was set up, and passed.
+
+## Changing a bank safely (2026-12-24, 0.1.1)
+
+62. **A settings save comes before every write, copy and erase of a user bank, and marks the bank not finished** (owner, 2026-12-24: the
+    approach of the bank-size design, brought forward as its own release).
+    - **The bug:** 0.1.0 changed the bank first and saved the settings after, and auto-boot only checked that the bank was not empty. A
+      power cut while the auto-boot bank was being written left a half-written bank that booted by itself at the next start.
+    - **The order now** (`src/bank_change/`): read the file; save the settings with the bank's name cleared, the unfinished mark in its hash
+      field and auto-boot off when it pointed there; erase, program and compare the bank; save again without the mark, with the new name
+      and hash, and auto-boot back on a rewritten or copied bank (an erased one stays off). If the first save fails, the bank is not touched.
+    - **No format change:** the mark is a reserved value of the existing hash field (`docs/settings_format.md`). A marked bank shows NOT
+      FINISHED: WRITE IT AGAIN OR ERASE IT; A, Y, auto-boot and COPY refuse it.
+    - **When the settings cannot be saved:** another firmware's data there is asked about before the bank is touched. When the owner keeps it,
+      with two conflicting EEPROM backups, or in a build with settings saving off, a change goes on without the mark, as in 0.1.0, unless
+      the bank is the auto-boot bank: then it is refused, as auto-boot cannot be turned off first.
+    - **Cost:** one more settings save a change. A power cut between that save and the erase leaves a whole bank marked not finished and
+      without its name; writing it again is always safe.
+    - **Tests:** a power cut at every flash write cycle on the simulated chips; `test_bank_power_cut.py` on the four boards. The Aladdin's
+      power cuts need xemu's modchip-aladdin with `cut-after-writes` (branch `omos/aladdin-powercut` from `omos/resemu`).
+
+63. **OMOS does not save over settings a newer OMOS wrote** (owner, 2026-12-24). A whole copy with a higher format version stops every
+    settings save (`NEWER_SETTINGS`), every bank change and auto-boot; the flash tool's settings reset, asked twice, is the way out.
+    `docs/settings_format.md` says what every later format must keep for this to work. 0.1.0 does not have this rule.

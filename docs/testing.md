@@ -42,13 +42,13 @@ writes `DIR/<profile>/<case>/` (serial.log, xemu.log, screenshots, state.json) a
 ## Layout
 
 ```
-tests/host/                    host tests (C++23, no framework): test_xenium, test_aladdin, test_settings, test_settings_backup,
+tests/host/                    host tests (C++23, no framework): test_xenium, test_aladdin, test_settings, test_settings_backup, test_bank_change,
                                test_install, test_eeprom, test_eeprom_service, test_hdd, test_report, test_memory_units (XODK's
                                memory-unit reader on a fake unit); check_settings_format.py, check_manifest_regions.py,
                                check_fatx_names.py
 tools/tests/xemu/harness.py    the shared part: paths, builds, profiles, boot() (each run in its own xemu process), the suite runner,
                                the xemu runner and virtual pad, FATX media, the coloured bank images
-tools/tests/xemu/test_*.py     boot, manager, settings, media, power_cut, flash_tool, xenium_driver, eeprom_backup, hdd_security,
+tools/tests/xemu/test_*.py     boot, manager, settings, media, power_cut, bank_power_cut, flash_tool, xenium_driver, eeprom_backup, hdd_security,
                                kernel_contract, diag, harness, boot_time, reproducible
 tools/tests/run_tier.py        the tiers (the top-level Makefile's test-* targets)
 tests/titles/                  test titles the suites run: xenium_driver_test, libprobe, eepromtest, hddtest
@@ -67,9 +67,10 @@ flash reads), and `aladdin1mb` is the modchip-aladdin device. `harness.profile_e
 |---|---|---|
 | test_boot | the boot cases on the boards they apply to (256 KiB banks on the three Xenium profiles, the user bank on the Aladdin; TSOP, restart and auto-boot on all four); error screens on xemu and aladdin1mb; the disk cases on xemu; 3 cold boots on xemu and openxenium-legacy | every case on every profile it applies to; 10 cold boots on each Xenium profile. The 512 KiB and 1 MiB layout cases and disk_control stay on xemu |
 | test_manager | xemu and aladdin1mb (the Aladdin-only cases on the Aladdin); erase_refused on genuine-ice | list, erase and guard on all four; copy_verify on each Xenium profile |
-| test_settings | genuine-ice (settings, save_refused, foreign), openxenium-legacy (rename_default, bad_settings, newer_damaged), aladdin1mb (settings_reset, bad_settings) | the Xenium manager cases on each Xenium profile, bad_settings on all four |
+| test_settings | genuine-ice (settings, save_refused, foreign, foreign_change, newer_omos), openxenium-legacy (rename_default, bad_settings, newer_damaged), aladdin1mb (settings_reset, bad_settings, newer_omos) | the Xenium manager cases on each Xenium profile, bad_settings and newer_omos on all four |
 | test_media | xemu (write_hdd, write_mu), aladdin1mb (all five) | write_hdd and write_mu on all four; the memory-unit layout cases on xemu and aladdin1mb |
 | test_power_cut | genuine-ice, 4 cut points a scenario | genuine-ice every point (23 a scenario); openxenium-legacy 4 a scenario |
+| test_bank_power_cut | write_auto on all four, copy_auto on genuine-ice; 2 cut points a case | write_auto on all four, copy_auto on the three Xenium profiles; 4 cut points a case |
 | test_flash_tool | the 7 core cases (fresh, update, same, wrong_chip, settings, write_fail, backup_keep) on every profile they apply to | all 19 cases (the Xenium-only ones on the three Xenium profiles) |
 | test_xenium_driver | the three Xenium profiles | same |
 | test_eeprom_backup | genuine-ice; the library title (no modchip) | same |
@@ -85,10 +86,14 @@ flash reads), and `aladdin1mb` is the modchip-aladdin device. `harness.profile_e
 ## Power-cut sampling
 
 The host tests cut the power at every write of the settings code (`EnvelopeSaveSurvivesAPowerCutAtEveryWrite` and the three backup
-tests), about 257 s of the host run. The fast tier keeps all four tests but runs them at a subset of the cut points (`--sampled`,
-`tests/host/test.hpp`): the first 32 and last 32 writes, and every 17th between. 17 is coprime with the 4 cycles of a program and the
-6 of an erase, so every phase of each flash command is still cut somewhere; a stride of 16 would only ever cut the same phase. The
-standard and full tiers cut at every write.
+tests) and of a bank's write and erase (the four `Bank…SurvivesAPowerCutAtEveryWrite` tests, on images that program few bytes): most of
+the host run. The fast tier keeps all eight tests but runs them at a subset of the cut points (`--sampled`, `tests/host/test.hpp`): the
+first 32 and last 32 writes, and every 17th between. 17 is coprime with the 4 cycles of a program and the 6 of an erase, so every phase of
+each flash command is still cut somewhere; a stride of 16 would only ever cut the same phase. The standard and full tiers cut at every
+write. `tests/host/run_shares.py` runs the host tests in four processes side by side, each test in exactly one.
+
+In xemu, `test_power_cut` cuts settings saves and `test_bank_power_cut` cuts the real manager while it writes or copies over the
+auto-boot bank. The Aladdin's cuts need modchip-aladdin's `cut-after-writes` (xemu branch `omos/aladdin-powercut`).
 
 ## Start images
 
@@ -157,6 +162,8 @@ bug gets a regression test in the lowest tier that can reproduce it, marked PROT
 | Genuine protection map (0x1C0000-0x1DFFFF) | decision 36 | host XeniumReportsTheMeasuredProtection, XeniumTreatsOddProtectionAsUnknown, XeniumKeepsTheRecoveryAreaAndUnqualifiedSettings; `test_xenium_driver` and `test_diag` on genuine-ice | fast, standard |
 | Settings slot alternation across a cold boot | 0.0.14, decision 45 | host EnvelopeLoadTakesTheNewestGoodCopyAndWritesNothing, EnvelopeKeepsEveryRule; `test_settings` settings, rename_default, settings_reset | fast, standard |
 | Power cut during a settings save | decision 42 | host EnvelopeSaveSurvivesAPowerCutAtEveryWrite and the three Backup…SurvivesAPowerCutAtEveryWrite tests; `test_power_cut` to_a, to_b | fast (sampled), standard |
+| A half-written auto-boot bank booted by itself after a power cut (0.1.0, found by review, reproduced in xemu) | decision 62, fixed in 0.1.1 | host BankWriteSurvivesAPowerCutAtEveryWriteXenium / Aladdin, BankEraseSurvivesAPowerCutAtEveryWriteXenium / Aladdin; `test_bank_power_cut` write_auto, copy_auto | fast (sampled), standard |
+| Settings from a newer OMOS were overwritten (0.1.0, found by review) | decision 63, fixed in 0.1.1 | host NewerSettingsAreNeverOverwritten; `test_settings` newer_omos | fast, standard |
 | HDD lock must survive a power cycle | L7, L14, L28 | host hdd_operation_b_and_power_cycle, hdd_pending_check; `test_hdd_security` lock_unlock; hardware checklist 8 | fast, standard, hardware |
 | HDD serial with leading spaces; word 128's extra bits | L13 | host hdd_parse_identify, hdd_password, hdd_pending_check | fast |
 | The manager hung on a disk whose reads hang | 5e09241 | `test_boot` disk_hung (and disk_control, which proves the throttle really hangs reads) | standard |
@@ -192,8 +199,9 @@ Where each behaviour is tested. Decision 59 lists where each test of the old lay
 | Bank selection, boot, restart, TSOP, auto-boot | test_xenium (bank selection) | test_boot |
 | FLASHBOOT error screens (no manager, bad header, damaged manager, the other chip's kernel) | | test_boot |
 | Banks list, copy, verify, erase, refusals | test_xenium, test_aladdin | test_manager |
-| Settings format, envelope, slots, damage | test_settings, check_settings_format.py | test_settings |
+| Settings format, envelope, slots, damage, a newer format | test_settings, test_bank_change, check_settings_format.py | test_settings |
 | Power cuts during saves | test_settings, test_settings_backup | test_power_cut |
+| Power cuts while a bank is written, copied over or erased | test_bank_change | test_bank_power_cut (write, copy) |
 | Writing a bank from a disk or memory unit | test_memory_units (short reads) | test_media |
 | The flash tool's install, manifest and refusals | test_install, check_manifest_regions.py, check_fatx_names.py | test_flash_tool |
 | EEPROM library and backup | test_eeprom, test_eeprom_service, test_settings_backup | test_eeprom_backup |
