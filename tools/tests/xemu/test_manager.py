@@ -17,14 +17,17 @@ Cases:
                  and the settings
   guard          the manager's guard check: every erase and program of protected flash refused (Xenium 8, Aladdin 6), the manager's header
                  intact
-  wp_refused     Aladdin: the flash's WP# pin low (wp=off): a write into slot 3 is refused by the chip and reported, the bank unchanged
-  erase_refused  genuine-ice: a sector of slot 4 that will not erase (fail-sector 0x050000): the erase fails, and only slot 4 changed
+  wp_refused     Aladdin: the flash's WP# pin low (wp=off): a write into slot 3 stops at the save before it (decision 62), which the chip
+                 refuses: reported, the whole flash unchanged
+  erase_refused  genuine-ice: a sector of slot 4 that will not erase (fail-sector 0x050000): the erase fails, only slot 4 and settings
+                 slot B changed, and slot B marks slot 4 not finished
 Output: DIR/<profile>/<case>/ and DIR/summary.txt (with the manager's size in its bank); exit status 0 when every case passed.
 """
 import os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H  # noqa: E402
+import omos_settings  # noqa: E402
 from test_boot import image, size_report  # noqa: E402
 
 # The 1 MB Aladdin's tools menu, from its first entry: WRITE, ERASE, VERIFY, GUARD (no COPY: one user bank).
@@ -67,7 +70,7 @@ def aladdin_steps(case):
     if case == "wp_refused":
         return LIST + ["press:START", "press:A", "until:browse: sources@30", "press:DOWN", "press:A", "press:A", "press:A",
                        "until:browse E:\\OMOS\\BIOS: 2 items@20", "press:DOWN", "press:A", "wait:0.5", "shot:confirm", "press:A",
-                       "until:write 3 from@120", "wait:2", "shot:refused", "press:A", "until:bank 3:@60", "wait:1", "shot:list_after"]
+                       "until:bank 3: before the change: PROTECTED BY THE CHIP@30", "wait:2", "shot:refused", "press:A", "wait:1", "shot:list_after"]
     raise ValueError(case)
 
 
@@ -136,12 +139,14 @@ def judge_aladdin(case, im, run):
         ok = any("6 of 6 refused, manager header intact" in line for line in lines) and "aladdin_flash" not in xemu
         return ok, "; ".join(lines[-1:]) + f" ({len(lines) - 1} attempts logged); flash operations in xemu: {'aladdin_flash' in xemu}"
     if case == "wp_refused":
-        m = re.search(r"OMOS: write 3 from E:\\OMOS\\BIOS\\blue\.bin: ([A-Z ]+) sha256", serial)
+        stopped = "OMOS: bank 3: before the change: PROTECTED BY THE CHIP, not marked" in serial and "OMOS: write 3 from" not in serial
         refused = "refused (WP# low)" in xemu
-        line = H.bank_line(serial, 3)
-        unchanged = line is not None and im.sha(3).startswith(line[2])
-        ok = bool(m) and m.group(1) == "PROTECTED BY THE CHIP" and refused and "READY" in serial and unchanged
-        return ok, f"write: {m.group(1) if m else None}; the device refused it: {refused}; slot 3 still slot 3's image: {unchanged} ({line})"
+        touched = sorted({int(a, 16) for a in re.findall(r"aladdin_flash: (?:\w+ erase|program)(?: at)? ([0-9a-f]{6})", xemu)})
+        settings_only = bool(touched) and all(0x07E000 <= a < 0x080000 for a in touched)
+        unchanged = run.flash == run.before
+        ok = stopped and refused and settings_only and unchanged and "READY" in serial
+        return ok, (f"stopped at the first save: {stopped}; the device refused it: {refused}; erases and programs tried only on the settings: "
+                    f"{settings_only} {[hex(a) for a in touched]}; the whole flash unchanged: {unchanged}")
     raise ValueError(case)
 
 
@@ -154,14 +159,17 @@ def manager_case(case):
             disk = H.make_disk(os.path.join(ctx.out, "images", "wp_disk.img"), [f"{ctx.images.file(4)}=E:\\OMOS\\BIOS\\blue.bin",
                                                                               f"{ctx.images.file(8)}=E:\\OMOS\\BIOS\\big 512.bin"])
             props = ("wp=off",)
-        run = H.boot(image(ctx, chip, "a"), where, steps, profile, props=props, disk=disk, kernel_map=H.FLASHBOOT_DIR[chip], window=ctx.window,
-                     timeout=300)
+        start = image(ctx, chip, "a")
+        run = H.boot(start, where, steps, profile, props=props, disk=disk, kernel_map=H.FLASHBOOT_DIR[chip], window=ctx.window, timeout=300,
+                     save_flash=case == "wp_refused")
+        run.before = open(start, "rb").read()
         return (judge_xenium if chip == "xenium" else judge_aladdin)(case, ctx.images, run)
     return fn
 
 
 def erase_refused(ctx, profile, where):
-    """genuine-ice, a sector of slot 4 that will not erase: the manager's erase of slot 4 fails, and only slot 4 changed."""
+    """genuine-ice, a sector of slot 4 that will not erase: the manager's erase of slot 4 fails, only slot 4 and settings
+    slot B changed, and the newest settings (slot B) mark slot 4 not finished (decision 62)."""
     new = ctx.once("release_xenium", lambda: H.pack_release("xenium", os.path.join(ctx.out, "images", "omos_xenium_2mb.bin"), H.FLASHBOOT["xenium"],
                                                             H.MANAGER_ISO, H.NEW_VERSION))
     start = os.path.join(where + "_start.bin")
@@ -180,8 +188,13 @@ def erase_refused(ctx, profile, where):
         return False, f"the steps stopped (exit {run.rc}); see serial.log"
     changes = H.changed_ranges(before, run.flash)
     line = re.search(r"OMOS: erase 4: ([^\r\n]+)", run.serial)
-    ok = line is not None and line.group(1) != "OK" and H.inside(changes, [(0x040000, 0x080000)])
-    return ok, f"{line.group(0) if line else 'no erase line'}; changed only in slot 4: {changes}"
+    only = H.inside(changes, [(0x040000, 0x080000), (omos_settings.SLOT_B, omos_settings.SLOT_B + omos_settings.SLOT_SIZE)])
+    a, b = omos_settings.read(before, omos_settings.SLOT_A), omos_settings.read(run.flash, omos_settings.SLOT_B)
+    marked = b is not None and b["sequence"] > a["sequence"] and b["hashes"] == {**a["hashes"], 4: omos_settings.UNFINISHED_MARK} \
+        and b["names"] == {**a["names"], 4: ""} and (b["layout"], b["default"], b["timeout"]) == (a["layout"], a["default"], a["timeout"])
+    ok = line is not None and line.group(1) != "OK" and only and marked
+    return ok, (f"{line.group(0) if line else 'no erase line'}; changed only in slot 4 and settings slot B: {only} "
+                f"{[(hex(lo), hex(hi)) for lo, hi in changes]}; slot 4 marked not finished, the other settings kept: {marked}")
 
 
 X, A, XEMU, GENUINE = H.XENIUMS, ("aladdin1mb",), ("xemu",), ("genuine-ice",)
