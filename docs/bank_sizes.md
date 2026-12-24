@@ -103,9 +103,11 @@ There are three outcomes:
 ### Replacing one image, and COPY
 
 - **REPLACE THIS BIOS**, in a used bank's tools, is ADD with that image already picked for removal. A file of the same size takes the same
-  bank, and auto-boot comes back after the verify if it was on that image. A file of another size goes through the placement rules above,
-  with the replaced image's space counted as free: the plan may include a move, or ask for more images to remove. Auto-boot is then
-  turned off if it was on the replaced image, and the plan says so.
+  bank. A file of another size goes through the placement rules above, with the replaced image's space counted as free: the plan may
+  include a move, or ask for more images to remove.
+- **Auto-boot stays on through a replacement, whatever the size.** If it was on the replaced image, the plan says "AUTO-BOOT MOVES TO THE
+  NEW IMAGE". It is off while the bank is being written, as in every change (decision 62), and the last save, after the verify, points it
+  at the new image's bank. A power cut or an error before that save leaves it off, and the new bank NOT FINISHED.
 - **COPY** picks its place by the same rules, a move included, and does not ask for a target. When there is no room it is refused: a copy
   never removes an image.
 
@@ -272,9 +274,10 @@ save.
 |---|---|
 | Name, recorded hash | move with the image, unchanged. VERIFY gives the same answer before and after |
 | Auto-boot on a moved image | moves with it, and the plan says so. It keeps working through every step |
-| Auto-boot on a removed image | **turned off**, and the plan says so |
+| Auto-boot on a replaced image (REPLACE THIS BIOS) | goes to the new image, of any size, in the last save. The plan says so |
+| Auto-boot on any other removed image | **turned off**, and the plan says so |
 | Auto-boot on any other image | kept |
-| The new image | gets the file's name and its hash after the verify. It does not become the auto-boot image |
+| The new image | gets the file's name and its hash after the verify. It becomes the auto-boot image only when it replaces that one |
 | Fields of slots no longer shown | cleared, so an old name cannot come back later |
 | Timeout, EEPROM backup | not per image; kept |
 
@@ -332,6 +335,7 @@ The Aladdin's bank sizes do not change. It has one bank, so there is nothing to 
 |---|---|
 | Plans | every arrangement (free, used, no record, not finished, 512 KiB, 1 MiB), file size and set of removals: the place, the moves, the images lost; at most one move; refused only when room is missing or the image to move has no record |
 | Range | no plan leaves 0x000000-0x0FFFFF or touches a bank its text does not name |
+| Auto-boot on a replacement | the same and another size: off in every save before the last, then on the new image's bank; a power cut at any point leaves it off or on a whole, verified image |
 | Settings follow the image | after a move: the name, hash and auto-boot at the new slot and nowhere else; everything else unchanged |
 | Mark | set, read, cleared; the C++ and Python code agree; records with it stay valid |
 | **Power cut in a move (PROTECTED)** | on the simulated chip, lost and torn, in **each of the six steps**, with auto-boot on the moved image, on another one and off: after every cut the moved image is listed exactly once, whole, with its own name and hash; auto-boot points at a whole image or is off; adding the file again finishes the job |
@@ -353,7 +357,7 @@ command, and a sample of the programming: the first and last 32 writes and a cop
 | media | `add_free`: 256 KiB files fill the free banks in the right order; a 512 KiB file goes into the free pair | xemu | Xen3 |
 | media | `add_move`: a 512 KiB file with 3 and 6 free: the plan's text, NO first (nothing changes), then YES; the moved image is the auto-boot one and still auto-boots | genuine-ice | Xen3 |
 | media | `add_remove`: a 1 MiB file over used banks; a 512 KiB file with one image picked | xemu | Xen3 |
-| media | `replace`: the same size keeps the bank and auto-boot; another size is placed by the rules | xemu | Xen3 |
+| media | `replace`, on the auto-boot image: the same size keeps the bank, another size is placed by the rules; both times the plan says auto-boot moves to the new image, and it boots by itself afterwards | xemu | Xen3 |
 | manager | `copy_place`: COPY finds its own bank; with no room it is refused and nothing is written | xemu | Xen3 |
 | media | `split`: a 256 KiB file with a 1 MiB image removed; the other three banks are empty | genuine-ice | Xen3 |
 | media | `move_unknown`: neither image has a record: refused, the bank named and erasing it suggested, nothing written | xemu | Xen3 |
@@ -396,12 +400,12 @@ Step 6 is worth doing on a chip that can be reflashed externally.
 | Question | Answer |
 |---|---|
 | NO first for every loss | yes, for 256 KiB overwrites, copies and erases too |
-| Auto-boot when its image is lost | turned off |
+| Auto-boot when its image is lost | turned off, unless the image is being replaced (below) |
 | The interrupted write in 0.1.0 | its own release first: 0.1.1 |
 | The 7-or-8 list | dropped. OMOS picks the place and moves images |
 | Join banks and keep their contents | future work, on the same mechanism |
 | Refusing to save over newer settings | yes, in 0.1.1 |
 | The 512 KiB test image | OXOS with a different, marked lower half; boot it and read the whole bank back |
-| Replacing one particular image | yes: REPLACE THIS BIOS. Another size goes through the normal placement rules |
+| Replacing one particular image | yes: REPLACE THIS BIOS. Another size goes through the normal placement rules. Auto-boot moves to the new image, whatever its size |
 | Images without a record | never moved. The refusal names the bank and suggests erasing it by hand, if the owner knows it is not needed |
 | COPY | picks its place by the same rules, and is refused when there is no room |
