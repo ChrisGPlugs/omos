@@ -532,6 +532,7 @@ freeze, so a test must count it as a failure, never run it again.
 # The ResEmu-X port (ChrisGPlugs/xemu, branch omos/resemu). OMOS_XEMU names another build, such as the old setup's (omos/dev, in xemu-xenium/).
 DEFAULT_XEMU = os.path.abspath(os.environ.get("OMOS_XEMU") or os.path.join(WS, "xemu-resemu", "build", "qemu-system-i386"))
 QMP_TIMEOUT = 60  # seconds without an answer: xemu froze (as OXOS's tests; with a window xemu sometimes answers after 15 s)
+GPU_DRAIN = 0.1  # seconds between pausing the guest and reading its picture (take_shot)
 PROBE_TIMEOUT = 15  # seconds the diagnosis waits for QMP to answer its probe
 
 
@@ -665,8 +666,11 @@ def shot(q, out, seconds, fatal_at=None, bugcheck_at=None):
 def take_shot(q, out, seconds, fatal_at, bugcheck_at):
     start = q.words(0xFD600800, 1)[0] & 0x03FFFFFF  # NV2A PCRTC start address: the surface on screen
     dump = os.path.join(out, f"fb_{seconds}.bin")
-    # The guest is paused while its picture is read: a dump taken while the GPU draws into it has frozen xemu (2026-12-12).
+    # The guest is paused while its picture is read, and xemu's GPU thread, which a pause does not stop, gets time to finish its queue. pmemsave
+    # holds xemu's global lock and waits for that thread to copy the picture back; if the thread then wants the lock (pgraph.c,
+    # NV097_NO_OPERATION), both wait for ever: "xemu froze" (2026-12-24, by the stacks of all threads; docs/testing.md).
     q.cmd("stop")
+    time.sleep(GPU_DRAIN)
     try:
         q.cmd("pmemsave", val=start, size=640 * 4 * 480, filename=dump)
     finally:
@@ -793,6 +797,7 @@ def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
         elif kind == "press":
             button, _, count = arg.partition(":")
             for _ in range(int(count or 1)):
+                state.setdefault("presses", []).append([button.upper(), round(time.time() - t0, 2)])  # since xemu started
                 pad.press(button.upper())
         elif kind == "mem":
             name, address, size = arg.split(":")
@@ -883,7 +888,10 @@ def xemu_main(argv=None):
     if a.serial:
         cmd += ["-device", "lpc47m157", "-serial", f"file:{os.path.join(out, 'serial.log')}"]  # the SuperIO carries COM1
     # x11: SDL's Wayland window shows nothing here; background events: the pad still reaches xemu when its window has no focus.
-    env = dict(os.environ, SDL_VIDEODRIVER="x11" if a.window else "offscreen", SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1")
+    # Real controllers plugged in or pulled out during a run have spoiled presses (2026-12-24): SDL leaves them alone, except an Xbox 360
+    # pad, whose IDs the test pad uses: keep controllers unplugged while a tier runs.
+    env = dict(os.environ, SDL_VIDEODRIVER="x11" if a.window else "offscreen", SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS="1",
+               SDL_JOYSTICK_HIDAPI="0", SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=f"{VENDOR:#06x}/{PRODUCT:#06x}")
     shots = sorted(int(s) for s in a.shots.split(","))
     fatal_at = map_address(a.map, "?FatalErrorCode@user_interface@xk@@3KC") if a.map else None
     bugcheck_at = map_address(a.map, "?LastBugCheckCode@core@xk@@3KC") if a.map else None

@@ -131,7 +131,17 @@ counts, and must not let two runs build the same title at once.
 | `test_settings` settings, genuine-ice ("guest hung") | 2026-12-21 (twice) and 2026-12-22 | 1 | The runner, not a hang, in the two runs whose logs survive: it took a screenshot while the machine was in reset, could not read its memory and stopped the run. Fixed in `0d6dd54`. The first run's log was overwritten by its rerun; its report looked the same. |
 | `test_eeprom_backup` store | 2026-12-21, once | 1 | Unknown. xemu itself froze (QMP silent) after "store OK"; the case passed when run again, which overwrote the log. |
 | `test_power_cut` to_b, cut 1626 | 2026-12-23, three times in one side-by-side run of both xemu builds | 5 | Not proven; load is plausible. Once xemu froze (old build, genuine-ice), twice a button press never reached the manager, so the next save was not tried (old build, openxenium-legacy; ResEmu-X build, genuine-ice). The settings themselves were intact in both. Afterwards 40 of 40 runs passed, four at once: 10 for each pairing of the old and new harness with the old and new xemu build. |
-| `test_power_cut` to_b, cut 2169, openxenium-legacy | 2026-12-24, once (full tier, stopped after it) | 1 | xemu froze (QMP silent, no CPU use) while the runner read the screen's memory at the bank list, before the button press that starts the save: nothing had been written and no cut had happened, so it says nothing about OMOS. Not load. Why xemu froze is not known. |
+| `test_power_cut` to_b, cut 2169, openxenium-legacy; `test_settings` foreign, genuine-ice | 2026-12-24, once each | 1 | xemu froze: the deadlock below. Fixed in the harness. |
+| `test_bank_power_cut` copy_auto, xemu | 2026-12-24, once | 1 | DOWN counted twice, so ERASE was picked instead of COPY. Real controllers were being swapped on the PC in those seconds; that is very likely the cause. |
+| `test_flash_tool` fresh, openxenium-legacy | 2026-12-24, once | 1 | One A press had no effect. No controller was connected near it. Not known. state.json now records each press's time. |
+
+**The deadlock (found 2026-12-24).** The harness reads the screen with QMP's `pmemsave`, which holds xemu's global lock and waits for the GPU
+thread to copy the picture back. If that thread is still working through its queue and wants the same lock (`pgraph.c`,
+`NV097_NO_OPERATION`), both wait for ever. Pausing the guest does not stop that thread. The code is ResEmu-X's own, unchanged by OMOS. It needs
+no power cut, so it is not a race with the power-cut shutdown. Every freeze above with a surviving log, cut 1626's included, stopped at
+such a read. Without a pause for the GPU thread xemu froze after 163 and 464 reads; with 0.1 s (`GPU_DRAIN`) it did not in 2,387.
+
+**Keep real controllers unplugged, and do not swap them, while a tier runs.**
 
 If one of these comes back in a run with one xemu, it is not load: keep its folder before running it again, and investigate.
 
