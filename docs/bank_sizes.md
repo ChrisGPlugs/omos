@@ -2,18 +2,21 @@
 <!-- SPDX-FileCopyrightText: 2026 OMOS contributors -->
 # 512 KiB and 1 MiB banks from the console
 
-**Status: proposal (phase 1, 2026-12-24). Nothing here is built.** It would replace decision 58's "256 KiB banks only".
+**Status: phase 1 approved with a change (2026-12-24); this is the revised design, for approval. Nothing here is built.** It would replace
+decision 58's "256 KiB banks only". What changed: OMOS picks the bank itself and moves images when it has to (sections 2 to 5).
 
 The aim: write and boot 512 KiB and 1 MiB BIOS images on Xenium-family chips from the console, without losing a bank by surprise and
 without a power cut leaving a bank that looks good and is not.
 
 **The design in short**
 
-- The size of the file picked decides the size of the bank. There is no separate layout screen in this milestone.
-- A question that would erase a used bank names every bank lost, and NO is selected first.
-- Two settings saves surround the flash work: the first marks the banks as unfinished, the last commits the new layout.
+- The owner picks a file. Its size decides the place: OMOS finds it, and nobody has to know which slots overlap.
+- If there is room but in the wrong place, OMOS moves **one** 256 KiB image. One move is always enough (section 3).
+- The whole plan is shown in plain words and asked once, with NO selected first. OMOS asks which images to remove only when there is not
+  enough room.
+- A name, a hash and auto-boot belong to the image, and move with it.
+- A power cut leaves the original or a verified copy of a moved image, never neither.
 - The settings format does not change, so 0.1.0 still reads the settings.
-- A 256 KiB image is never mirrored into a larger bank. The larger bank is split instead, after asking.
 - The 1 MB Aladdin keeps its one 256 KiB bank and refuses other sizes.
 
 ## 1. How the layout works today
@@ -72,72 +75,65 @@ The driver, the settings code and the flash guard have no 256 KiB assumption.
 
 ### Two weaknesses found
 
-**1. An interrupted write can be auto-booted today, in 0.1.0 too.** `DoWrite` and `DoCopy` erase and program first and save the settings
-afterwards. If the power goes while the auto-boot bank is being written, the settings still name it as the default. At the next start it
-is not empty, so the countdown boots a half-written bank. It can be recovered: power off, then hold a button to stop the countdown. This
-comes from reading the code; it has not been reproduced. Larger banks take longer to write, which makes it more likely.
+Both are fixed in 0.1.1, before this milestone:
 
-**2. An older manager would overwrite newer settings.** A record with a higher version, or with reserved bytes set, counts as a bad copy.
-The older good copy then wins, and the next save goes to the other slot, which is the newer one. That is harmless while the format never
-changes, but 0.1.0 is already published and behaves this way.
+1. **An interrupted write could be auto-booted in 0.1.0.** The bank was written first and the settings saved after. 0.1.1 marks the bank not
+   finished and turns auto-boot off before touching it (decision 62, `src/bank_change/`). This design builds on that.
+2. **An older manager would overwrite newer settings.** 0.1.1 refuses (decision 63). 0.1.0 is published and still does it.
 
-## 2. Writing a file
+## 2. Where a new BIOS goes
 
-START on a bank, then WRITE FROM A FILE, as now. The browser marks 256 KiB, 512 KiB and 1 MiB files as usable on a Xenium.
+START, then **ADD A BIOS**, from any row. The browser takes 256 KiB, 512 KiB and 1 MiB files on a Xenium.
 
-### Which bank it goes into
+| File | Goes into |
+|---|---|
+| 256 KiB | a free bank. One whose neighbour is used comes first, so that whole pairs stay free for 512 KiB images |
+| 512 KiB | bank 7 (the space of 3 and 4) or 8 (5 and 6), whichever is wholly free; 7 when both are |
+| 1 MiB | bank 9, if all four are free |
 
-| File | Selected bank | Goes into |
-|---|---|---|
-| any | the same size | the selected bank, as now |
-| 512 KiB | 256 KiB or 1 MiB | the owner picks 7 or 8 from a short list |
-| 1 MiB | any other size | 9, the only choice |
-| 256 KiB | 512 KiB or 1 MiB | the first 256 KiB of the selected bank, which is split |
+A bank is **free** when it was read and every byte is FF, or when it is marked not finished. A used bank without a name or a record is not
+free. A free 512 KiB or 1 MiB bank counts as two or four free ones. Banks still being read are waited for.
 
-The list for a 512 KiB file says what each choice costs. A free half is selected first. If both or neither are free, the half holding the
-selected bank is:
+There are three outcomes:
 
-```
-WRITE "BIOS 512" INTO
-  > SLOT 8   FREE
-    SLOT 7   ERASES 3 "RED OXOS", 4 "BLUE OXOS"
-```
+1. **There is room in the right place.** The plan has one line, the write.
+2. **There is room, but not in the right place.** Only possible for a 512 KiB file. The plan has one move and the write.
+3. **There is not enough room.** The owner picks what to remove, then sees the plan.
 
-A bank is **free** when it was read and every byte is FF. A bank without a name or a record is not free. A bank still being read is waited for.
+### The plan, shown once
 
-Changing one half never touches the other, unless a 1 MiB bank is split. A split always gives 256 KiB banks in the part the new image
-does not use:
-
-| Before | File into | After |
-|---|---|---|
-| 0: 3, 4, 5, 6 | 7 | 1: 7, 5, 6 |
-| 1: 7, 5, 6 | 8 | 3: 7, 8 |
-| 3: 7, 8 | 3 (256 KiB) | 2: 3, 4, 8 |
-| any | 9 | 4: 9 |
-| 4: 9 | 7 | 1: 7, 5, 6 |
-| 4: 9 | 3 (256 KiB) | 0: 3, 4, 5, 6 |
-
-**A split erases the whole old bank**, including the parts the new image does not use. Otherwise pieces of the old image would be listed as
-used banks, and one could be started.
-
-### The question
-
-If every bank involved is free, one plain question is asked, as now. If a used bank would be erased, the question lists each one and
-**NO is selected first**, so pressing A again changes nothing:
+The move and the write, with NO selected first:
 
 ```
-WRITE "BIOS 1MB" (1 MB) INTO SLOT 9?
-THIS ERASES 3 BANKS:
-  SLOT 3   256 KB   RED OXOS
-  SLOT 5   256 KB   (NO NAME)
-  SLOT 6   256 KB   PURPLE OXOS   AUTO-BOOT
-AUTO-BOOT WILL BE TURNED OFF.
-  > NO, KEEP THEM
-    YES, ERASE AND WRITE
+ADD "BIOS 512" (512 KB)?
+  1  MOVE "BLUE OXOS" FROM SLOT 4 TO SLOT 6     AUTO-BOOT MOVES WITH IT
+  2  WRITE "BIOS 512" INTO SLOT 7
+NOTHING IS LOST.
+  > NO, CHANGE NOTHING
+    YES, DO IT
 ```
 
-At most four banks can be listed, so the names always fit. Names too long for the line are shortened. For consistency the same NO-first
-question is used wherever a used bank would be lost: a 256 KiB write, a copy and an erase too.
+With a removal, the lost images come first and are named:
+
+```
+ADD "BIOS 1MB" (1 MB)?
+  1  REMOVE "RED OXOS" (SLOT 3), (NO NAME) (SLOT 5), "PURPLE OXOS" (SLOT 6)
+  2  WRITE "BIOS 1MB" INTO SLOT 9
+3 IMAGES ARE LOST. AUTO-BOOT WAS ON "PURPLE OXOS": IT IS TURNED OFF.
+  > NO, CHANGE NOTHING
+    YES, REMOVE THEM AND WRITE
+```
+
+There is no second question. If a step fails, the work stops there and a notice says what was done and what was not.
+
+### Not enough room
+
+A list of the images, their sizes and which one auto-boots. A ticks an image, and START goes on once enough is ticked. OMOS shows how much
+is still needed ("PICK 256 KB MORE"). When only one choice exists (a 1 MiB file needs everything gone) the list is skipped and the plan
+names them all. Nothing is ticked in advance.
+
+Removing a 512 KiB or 1 MiB image removes all of it, and leaves empty 256 KiB banks where the new image does not go. Leftover pieces would
+otherwise be listed as used banks.
 
 ### Refusals
 
@@ -145,102 +141,142 @@ All of these are checked before anything is written:
 
 - Another size: "THIS FILE IS 300 KB: A BANK TAKES 256 KB, 512 KB OR 1 MB".
 - The 1 MB Aladdin: "THIS FILE IS 512 KB: THE 1 MB ALADDIN HAS ONE 256 KB BANK".
-- The settings cannot be saved (see section 4): a write that changes the layout is refused, with the reason.
+- The settings cannot be saved (section 4): a plan with a move, a removal or another layout is refused, with the reason.
 - The whole file is read and hashed in memory first. A read error leaves the flash untouched.
+
+NO is selected first for every loss: overwriting a 256 KiB bank, copying over one and erasing one as well.
 
 ### Mirroring a small image: refused
 
-A 256 KiB image repeated two or four times would boot from a larger bank, because the chip repeats a small bank through its window in the
-same way. It gains nothing: it uses up two to four banks for the same BIOS, and the bank's hash no longer matches the file. **Recommendation:
-refuse it and offer the split.** Files that are already 512 KiB or 1 MiB are written as they are, whether or not they repeat inside.
+A 256 KiB image repeated two or four times would boot from a larger bank. It gains nothing: it uses up two to four banks for the same BIOS,
+and the bank's hash no longer matches the file. Files that are already 512 KiB or 1 MiB are written as they are.
 
-## 3. A "change layout" screen: not in this milestone
+## 3. Moving an image
 
-Every layout can be reached by writing files, and a larger bank can be split again by writing a 256 KiB file, so no one gets stuck.
+### One move is always enough
 
-One case is not covered: **a larger image already in the flash that the settings do not know about**, left by other firmware or after a
-settings reset. It appears as two or four used 256 KiB banks. Nothing is lost, but it cannot be booted as one bank. A later "join these
-banks, keep their contents" tool would solve it, with a settings save only. Until then the image can be written again from its file.
+The chip has four quarters in two halves. A 512 KiB image needs a whole half. If two quarters are free but not together, each half has one
+free and one used, so moving one image to the other half frees a pair. A 1 MiB image needs all four, so moving cannot help. Neither can it
+for 256 KiB. A model of every arrangement and every sensible removal (26 arrangements, 33 removals) agrees: **0 or 1 moves, and enough
+free space is always enough.** A 512 KiB image never has to move.
+
+**Which image moves.** Two always qualify. OMOS prefers, in order: one it has a record of (see below), one that is not the auto-boot image,
+then the one whose move frees bank 7.
+
+**Images OMOS has no record of are not moved.** A used bank without a recorded hash may be half of a 512 KiB image that other firmware left.
+Moving half of it would break it without anyone noticing. If neither image has a record, the plan is refused with the reason. The owner can
+add that image again from its file, or remove it.
+
+### The steps
+
+The example: a 512 KiB file; 3 is free, 4 holds BLUE, 5 holds GREEN, 6 is free. BLUE goes from 4 to 6, the new image into 7.
+
+| Step | Bank 6 (new place) | Bank 4 (old place) | Settings say |
+|---|---|---|---|
+| 1. First save | free | BLUE | 6 not finished; BLUE is in 4 |
+| 2. Copy 4 to 6, compare every byte | being written | BLUE | the same |
+| 3. **The switch**, one save | BLUE, verified | BLUE, the old copy | BLUE is in 6, with its name, hash and auto-boot; 3 and 4 not finished |
+| 4. Erase 3 and 4 | BLUE | being erased | the same |
+| 5. Write the new image, compare | BLUE | being written | the same |
+| 6. Last save | BLUE | part of bank 7 | 7 shown, with its name and hash |
+
+- The switch is a single save, and a save is itself safe against a power cut. BLUE is therefore listed exactly once at every moment, and
+  always at a place that holds all of it.
+- The old copy is not erased on its own. Step 4 is the erase the write needs anyway, so a plan with a move costs three saves, not four.
+- **Removed images go as late as possible.** They are marked in the save directly before their flash is erased. When a bank was free from
+  the start the move goes there, so a power cut during the move loses none of them. Only when nothing was free is the first removed image
+  the new place, and goes in step 1.
+- The copy is compared with the original, and with its recorded hash. If the original does not match its own record it is damaged: the plan
+  stops before the switch and says so.
+
+### "Join these banks, keep their contents": future work
+
+A larger image already in the flash that the settings do not know about appears as used 256 KiB banks. A later tool could join them with a
+settings save only, using the same plan and question. Until then the image can be added again from its file.
+
+There is no "change layout" screen: every layout comes from adding and removing images.
 
 ## 4. Safety when the power goes
 
 ### The order
 
-Committing the layout last is not enough on its own. While the banks are being erased, the *old* settings would still describe them as good
-banks (weakness 1). So a first save comes before the flash work:
+0.1.1's order for one bank (decision 62) applies to the whole plan: a save that marks what is about to change, the flash work, a compare,
+and a save that records the result. A plan with a move is two of these, with the middle save shared (section 3).
 
 1. **Read and check** the file, the plan and the owner's yes.
-2. **Mark (first save).** Old layout. The banks to be erased lose their names, get the "unfinished" mark, and auto-boot goes off if it
-   pointed at one of them. If this save fails, stop: no bank has been touched.
-3. **Erase** the banks: the old and new banks' whole area.
-4. **Program** the image.
-5. **Verify** every byte against the file.
-6. **Commit (last save).** New layout, the new bank's name and hash, no marks.
-
-Every save is the usual one: it goes to the slot not holding the newest copy and is itself safe against a power cut. Two saves also mean
-that both copies are replaced, so if the newest copy were damaged later, the one behind it does not bring back the old layout as if its
-banks were good: it says "unfinished".
+2. **Mark.** Every bank shown now that is about to be erased or programmed loses its name and gets the "unfinished" mark, and auto-boot goes
+   off if it pointed at one of them. If this save fails, stop: no bank has been touched. The layout shown is still the old one.
+3. **Erase**, **program**, **verify** every byte.
+4. **Commit.** The new layout, name and hash, and no marks.
 
 ### What the user sees after a power cut
 
-| The power goes during | Settings in use at the next start | Banks |
-|---|---|---|
-| the first save | the old ones, or the marked ones | nothing lost: the old images are still there. If marked, they are shown as unfinished although they are whole |
-| erase, program or verify | old layout, marked | the banks involved are shown as **NOT FINISHED** |
-| the last save | old layout, marked; or the new layout | NOT FINISHED although the image is complete; or done |
-| after it | the new layout | done |
+In the example of section 3:
 
-In no case does the layout present a half-written bank as a good one. Banks outside the operation are never affected.
+| The power goes during | BLUE | The new image | GREEN (not involved) |
+|---|---|---|---|
+| 1. the first save | in 4, as before | not there | as before |
+| 2. the copy | in 4, as before, auto-boot included; 6 NOT FINISHED | not there | as before |
+| 3. the switch | in 4 with 6 NOT FINISHED, or in 6 with 3 and 4 NOT FINISHED | not there | as before |
+| 4. or 5. erase or write | in 6, whole | 3 and 4 NOT FINISHED | as before |
+| 6. the last save | in 6, whole | 3 and 4 NOT FINISHED, or bank 7 done | as before |
 
-**One cost, stated plainly:** if the power goes between the first save and the first erase, whole images are shown as unfinished and their
-names are gone. The other order would risk booting a broken bank, which is worse. The safe way out is the same in every case: write again.
+A plan that was cut off is not continued at the next start. Adding the same file again makes a new plan from what is there; banks marked not
+finished count as free, so nothing more has to be removed. After step 3 it needs no move any more.
+
+**One cost, stated plainly:** a removed image, or an old copy, may still be whole when it already says NOT FINISHED. The other order would
+risk booting a broken bank, which is worse.
 
 ### What NOT FINISHED does
 
 - The bank shows "NOT FINISHED: WRITE IT AGAIN OR ERASE IT" in place of its hash.
 - A refuses to boot it, auto-boot refuses it, Y refuses to make it the default, and it cannot be copied.
-- Writing into it, or erasing it, clears the mark. It does not count as a used bank in the question.
-
-The same protection covers 256 KiB writes, copies and erases, which fixes weakness 1. It costs one extra settings save for each operation.
+- Writing into it, or erasing it, clears the mark. It counts as free space.
 
 A flash error during the work, rather than a power cut, ends the same way: the mark stays, the old layout stays, and the notice says why.
 
 ### When settings cannot be saved
 
 - **Another firmware's data is in the settings slots:** the existing question comes first, before any bank is touched. If the answer is no,
-  a write that changes the layout is refused. A write, copy or erase that keeps the layout works as it does today, without the mark.
+  a plan with a move, a removal or a new layout is refused. Any other change works as in 0.1.1: without the mark, and never on the auto-boot bank.
 - **Two conflicting EEPROM backups:** a save is refused until the owner settles it on the EEPROM tab, so a layout change is refused as well.
 - **A build with settings saving off:** layout changes are refused.
 
 A stored EEPROM backup is carried through both saves byte for byte, as in every save.
 
-## 5. Names, auto-boot and hashes
+## 5. Settings follow the image
 
-| Setting | On a layout change |
+The record keeps a name, a hash and an unfinished mark for each slot, and one auto-boot slot. A move copies the slot's fields to the new
+slot, clears them at the old one and, if auto-boot pointed at the old slot, points it at the new one. All of that is in the switch, one
+save.
+
+| Setting | What happens |
 |---|---|
-| The new bank's name | the file's name, as now |
-| The new bank's hash | recorded after the verify |
-| Names and hashes of banks no longer shown | cleared, so an old name cannot come back later |
-| Banks not involved | nothing changes |
-| Auto-boot on a bank not involved | kept |
-| Auto-boot on a bank that is erased | **turned off**, and the question says so |
-| Auto-boot on a bank rewritten at the same size | off while it is written, back on after the verify (today's behaviour, made safe) |
-| Timeout, EEPROM backup | kept |
+| Name, recorded hash | move with the image, unchanged. VERIFY gives the same answer before and after |
+| Auto-boot on a moved image | moves with it, and the plan says so. It keeps working through every step |
+| Auto-boot on a removed image | **turned off**, and the plan says so |
+| Auto-boot on any other image | kept |
+| The new image | gets the file's name and its hash after the verify. It does not become the auto-boot image |
+| Fields of slots no longer shown | cleared, so an old name cannot come back later |
+| Timeout, EEPROM backup | not per image; kept |
 
-Auto-boot is not moved from bank 3 to bank 9. The new image has not been started yet, and choosing it is one press of Y.
+The slot number an image boots from changes with a move, and the list then shows it there. A BIOS does not know its bank: the chip shows
+each bank at the same address.
+
+**No settings-format change is needed.** Everything that belongs to an image is already stored per slot, and one save can change several
+slots at once. An image identity of its own (a number that slots point at) would need a new format and would gain nothing.
 
 ## 6. The settings format does not change
 
 The unfinished mark is a reserved value in the bank's existing 16-byte hash field: the ASCII text `OMOS-UNFINISHED!`. A real SHA-256 would
 match it by chance once in 2^128.
 
-- No new field, no new version, and no settings reset on upgrade.
+- No new field, no new version, and no settings reset on upgrade. Moves need nothing more either (section 5).
 - **0.1.0 reads these settings correctly**, larger layouts included. It does not know the mark: it shows the bank as used and recorded,
   VERIFY says it differs from its record, and A would boot it. It does not auto-boot it, because the default was cleared.
 - A new field or a version bump was rejected because of weakness 2: 0.1.0 would ignore the newer copy and then overwrite it.
 
-**Recommended with it:** teach the settings code to recognise a newer version and refuse to save over it, so the format can change one day.
-This cannot help 0.1.0, which is already published.
+0.1.1 already has the mark and refuses to save over a newer format (decisions 62 and 63), so the format can change one day.
 
 ## 7. The genuine Xenium's protected area
 
@@ -260,14 +296,13 @@ boards. **Booting a BIOS from them is not recorded on any board**, so the hardwa
 
 | Area | Change |
 |---|---|
-| New `src/bankplan/` | Portable code: from the layout, the selected slot and the file's size, work out the target, the new layout, the banks lost and the area to erase; then run the six steps. No screen and no XODK, so the host tests can cut the power in it |
-| `src/settings/` | the unfinished mark (set, test); recognising a newer version, if approved |
-| `apps/manager/` | the browser's sizes, the 7-or-8 list, the NO-first question, NOT FINISHED, dropping `scans[]` for overlapping slots |
+| New `src/bankplan/` | Portable code, in two parts. The planner: from the layout, what each bank holds, the file's size and the images to remove, work out the steps, or how much room is missing. The runner: carry the steps out with `src/bank_change/`. No screen and no XODK, so the host tests can cut the power in it |
+| `src/bank_change/` | several banks in one mark; the switch |
+| `apps/manager/` | ADD A BIOS, the browser's sizes, the removal list, the plan question, NO first everywhere, dropping `scans[]` for overlapping slots |
 | `apps/flash_tool/` | one text: a settings reset also loses the bank layout |
-| `tools/omos_settings.py` | the mark, for the tests |
-| Driver, OXOS, xemu | no change expected |
+| Driver, settings format, OXOS, xemu | no change expected |
 
-The marks are shared code, so the Aladdin's writes and erases get the same protection. Its bank sizes do not change.
+The Aladdin's bank sizes do not change. It has one bank, so there is nothing to move there.
 
 ## 9. Tests
 
@@ -277,11 +312,13 @@ The marks are shared code, so the Aladdin's writes and erases get the same prote
 
 | Case | Checks |
 |---|---|
-| Plans | every layout, selected slot and file size: the target, new layout, banks lost and area erased; every layout can be reached from every other |
-| Range | no plan's area leaves 0x000000-0x0FFFFF or covers a bank not named in the question |
+| Plans | every arrangement (free, used, no record, not finished, 512 KiB, 1 MiB), file size and set of removals: the place, the moves, the images lost; at most one move; refused only when room is missing or the image to move has no record |
+| Range | no plan leaves 0x000000-0x0FFFFF or touches a bank its text does not name |
+| Settings follow the image | after a move: the name, hash and auto-boot at the new slot and nowhere else; everything else unchanged |
 | Mark | set, read, cleared; the C++ and Python code agree; records with it stay valid |
-| **Power cut in a layout change (PROTECTED)** | on the simulated chip, lost and torn, joining and splitting: after every cut, each bank shown is whole, empty or marked, and auto-boot never points at a marked bank |
-| **Power cut over the auto-boot bank (PROTECTED)** | weakness 1, for a write and a copy at the same size |
+| **Power cut in a move (PROTECTED)** | on the simulated chip, lost and torn, in **each of the six steps**, with auto-boot on the moved image, on another one and off: after every cut the moved image is listed exactly once, whole, with its own name and hash; auto-boot points at a whole image or is off; adding the file again finishes the job |
+| **Power cut in a layout change (PROTECTED)** | joining and splitting: after every cut, each bank shown is whole, empty or marked |
+| **Power cut with removals (PROTECTED)** | with a bank free at the start, a cut in steps 1 or 2 loses no image marked for removal |
 | Refusals | foreign data, conflicting backups, saving off: no flash write at all |
 | EEPROM backup | the same bytes after a layout change |
 
@@ -295,50 +332,67 @@ command, and a sample of the programming: the first and last 32 writes and a cop
 | boot | `boot_512`, `boot_1m`: from a bank **written on the console** | X3 | X3 |
 | manager | `list` for all five layouts (packer-made, a quick listing) | xemu | X3 |
 | manager | `copy_verify` for 7 to 8 | xemu | X3 |
-| media | `write_512` into a free half; `write_1m` over used banks, answering no and then yes | xemu | X3 |
-| media | `split`: a 256 KiB file into a 1 MiB bank; the other three banks are empty | genuine-ice | X3 |
+| media | `add_free`: 256 KiB files fill the free banks in the right order; a 512 KiB file goes into the free pair | xemu | X3 |
+| media | `add_move`: a 512 KiB file with 3 and 6 free: the plan's text, NO first (nothing changes), then YES; the moved image is the auto-boot one and still auto-boots | genuine-ice | X3 |
+| media | `add_remove`: a 1 MiB file over used banks; a 512 KiB file with one image picked | xemu | X3 |
+| media | `split`: a 256 KiB file with a 1 MiB image removed; the other three banks are empty | genuine-ice | X3 |
+| media | `move_unknown`: neither image has a record: refused, nothing written | xemu | X3 |
 | media | `write_hdd`: refuses a 300 KiB file instead of a 512 KiB one; on the Aladdin still the 512 KiB one | as now | as now |
-| settings | `layout_default`: auto-boot off when its bank is absorbed, kept when it is not | openxenium-legacy | X3 |
-| settings | `unfinished`: a marked bank is not booted, auto-booted or copied, and a new write clears it | genuine-ice | X3 |
+| settings | `layout_default`: auto-boot off when its image is removed, moved when it is moved | openxenium-legacy | X3 |
 | flash_tool | `settings` keeps layouts 1 to 4 on an update | xemu | X3 |
-| power_cut | **`layout_join`, `layout_split` (PROTECTED)**: cuts in the first save, the erase, the program and the last save | genuine-ice, 4 cuts each | genuine-ice about 12 each; openxenium-legacy 4 each |
+| bank_power_cut | **`move` (PROTECTED)**: one cut in each of the six steps of `add_move`; the image boots by itself afterwards from wherever it is | genuine-ice, 6 cuts | X3, 12 cuts each |
+| bank_power_cut | **`layout_join`, `layout_split` (PROTECTED)**: cuts in the first save, the erase, the program and the last save | genuine-ice, 4 cuts each | X3, 4 each |
 
-The write cases can boot what they wrote, so `boot_512` and `boot_1m` may end up as the last step of `write_512` and `write_1m`. The names
+The add cases can boot what they wrote, so `boot_512` and `boot_1m` may end up as the last step of `add_free` and `add_remove`. The names
 would be kept.
 
-**Time:** today's cuts take about 26 s each, so the new ones would add about 4 minutes to the standard tier and 14 to the full tier. The
-other cases are not measured yet. One xemu at a time, as the rule says.
+**Time:** a cut of a bank write needs two runs of xemu. 0.1.1's `bank_power_cut` gives the measured cost per cut; the estimate for this table
+follows from it before phase 2 starts. One xemu at a time, as the rule says.
 
-**Test images.** Today's 512 KiB image is the same 256 KiB image twice, so it cannot show a mistake that mixes up its halves. It needs a
-different lower half. The 1 MiB image is OXOS's own, but three of its four quarters are the same. Its hash check still covers every byte.
+**Test images.** Today's 512 KiB image is the same 256 KiB image twice, so it cannot show a mistake that mixes up its halves. It gets
+a lower half with its own marker, for the hardware test as well. The 1 MiB image is OXOS's own, but three of its four quarters are the same. Its hash check still covers every byte.
 
 ### Hardware checklist (OpenXenium and genuine Xenium-ICE, by hand)
 
 With GPL images only. Read a full backup of the flash first.
 
-1. Write a 512 KiB image into a free half. The other half's banks are unchanged (VERIFY). Boot it, then power off and on.
-2. Write a 1 MiB image over used banks. Answer NO once: nothing changed. Then YES: the list names the right banks. Boot it.
-3. Set the 1 MiB bank as auto-boot, power off at the wall, and check that it starts.
-4. Write a 256 KiB image into the 1 MiB bank. The other three banks are empty, and auto-boot is off.
-5. Pull the power while a 1 MiB image is being written. The manager starts and the banks say NOT FINISHED. Write it again and boot it.
-6. Note how long the 512 KiB and 1 MiB writes take, for the README.
-7. Genuine only: the diagnostic's protection report is the same before and after.
+1. Add a 512 KiB image with a pair of banks free. The other banks are unchanged (VERIFY). Boot it, then power off and on.
+   **Then read the whole bank back and compare it with the file.** The image is OXOS's 256 KiB BIOS with a different, marked lower half, so
+   only the read-back proves that the lower half is there. *It is not a native 512 KiB BIOS*: it starts from its upper half alone.
+2. Fill the banks so that 3 and 6 are free, with auto-boot on the image in 4. Add the 512 KiB image: the plan says the image moves to 6. NO:
+   nothing changed. YES: it moved, verifies, and auto-boots after a power-off at the wall.
+3. Add a 1 MiB image over used banks. Answer NO once: nothing changed. Then YES: the plan names the right images. Boot it.
+4. Set the 1 MiB bank as auto-boot, power off at the wall, and check that it starts.
+5. Add a 256 KiB image and remove the 1 MiB one. The other three banks are empty, and auto-boot is off.
+6. Pull the power while an image is being moved, then again while a 1 MiB image is being written. The manager starts, the moved image is there
+   and boots, and unfinished banks say NOT FINISHED. Add the file again and boot it.
+7. Note how long a move and the 512 KiB and 1 MiB writes take, for the README.
+8. Genuine only: the diagnostic's protection report is the same before and after.
 
-Step 5 is the first power cut on real hardware for this code. It is worth doing on a chip that can be reflashed externally.
+Step 6 is worth doing on a chip that can be reflashed externally.
 
-## 10. Questions for ChrisGPlugs
+## 10. Answers and open questions
+
+### Answered by the owner (2026-12-24)
+
+| Question | Answer |
+|---|---|
+| NO first for every loss | yes, for 256 KiB overwrites, copies and erases too |
+| Auto-boot when its image is lost | turned off |
+| The interrupted write in 0.1.0 | its own release first: 0.1.1 |
+| The 7-or-8 list | dropped. OMOS picks the place and moves images |
+| Join banks and keep their contents | future work, on the same mechanism |
+| Refusing to save over newer settings | yes, in 0.1.1 |
+| The 512 KiB test image | OXOS with a different, marked lower half; boot it and read the whole bank back |
+
+### New questions
 
 Each has a recommendation, so "yes to all" is enough to start phase 2.
 
-1. **NO selected first for every loss.** Use the new question for 256 KiB overwrites, copies and erases as well as larger banks?
-   *Recommended: yes.* It adds one press to things that take one today.
-2. **Auto-boot.** Turn it off when its bank is absorbed, rather than move it to the new bank? *Recommended: off.*
-3. **The interrupted-write weakness in 0.1.0.** Fix it here for 256 KiB banks and the Aladdin as well? *Recommended: yes*, and mention it in
-   the release notes. Do you also want a separate 0.1.x fix sooner?
-4. **512 KiB files.** Show the 7-or-8 list each time the selected bank is another size? The alternative is to take a free half
-   automatically and only name it in the question. *Recommended: the list.*
-5. **"Join these banks, keep their contents".** Leave it for a later milestone? *Recommended: later.* If you know users who come from other
-   firmware with 1 MiB images already in the flash, it may be worth doing now.
-6. **Refusing to save over newer settings.** Include it now, although nothing needs it yet? *Recommended: yes*, it is small.
-7. **Hardware images.** OXOS makes a real 1 MiB image but no 512 KiB one. Which 512 KiB GPL BIOS should the checklist use? The fallback is
-   a 512 KiB file made from OXOS with a different lower half, which tests the bank but is not a real 512 KiB BIOS.
+1. **Replacing one particular image.** ADD never overwrites a used bank, so updating the BIOS in slot 3 would mean erasing it first. Add
+   **REPLACE THIS BIOS** to a used bank's tools? It is ADD with that image already ticked for removal; at the same size the new one takes
+   the same bank, and auto-boot comes back after the verify, as today. *Recommended: yes.*
+2. **Images without a record are never moved.** The plan is refused if only those could move, because one may be half of a larger image left
+   by other firmware. The alternative is to move them after a warning. *Recommended: refuse.*
+3. **COPY.** Let it pick its place by the same rules, rather than asking for a target? *Recommended: yes*, and refuse it when there is no
+   room, since a copy is not worth losing an image for.
