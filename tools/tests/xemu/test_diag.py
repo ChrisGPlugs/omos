@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""The read-only Xenium diagnostic (apps/diag), end to end in xemu-xenium: started from the hard disk as a dashboard starts it, it reports
+"""The read-only Xenium diagnostic (apps/diag), end to end in xemu-resemu: started from the hard disk as a dashboard starts it, it reports
 which sectors the board protects, what board it takes it for, selects every bank and puts the bank back; the flash keeps every byte (the
 device saves the whole flash after the run). (From omos_genuine_test.py, 2026-12-22; docs/testing.md.)
 

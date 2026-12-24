@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""The manager's banks list and tools, end to end in xemu-xenium: the list and its hashes, copy, verify, erase, the flash guard check and
+"""The manager's banks list and tools, end to end in xemu-resemu: the list and its hashes, copy, verify, erase, the flash guard check and
 the chip's refusals. (From omos_m2_test.py, omos_m3_test.py and omos_genuine_test.py, 2026-12-22; docs/testing.md.)
 
 usage: test_manager.py [--tier standard|full] [--profiles ...] [--only list,...] [--out DIR] [--no-build] [--window] [--list]

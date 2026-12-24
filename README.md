@@ -21,9 +21,10 @@ with its fadas, in the logo and in prose.
 | OpenXenium, by Ryzee119 | [github.com/Ryzee119/OpenXenium](https://github.com/Ryzee119/OpenXenium) | Xenium builds | nothing: OMOS drives its registers and banks as the CPLD defines them |
 | Aladdin-Lattice CPLD, by bennydiamond, hosted by Team Resurgent | [github.com/Team-Resurgent/Aladdin-Lattice](https://github.com/Team-Resurgent/Aladdin-Lattice) | Aladdin builds | nothing: OMOS runs on the stock 1 MB CPLD (`1MB_LPCmod_OSSupport`), so other software keeps working on the same chip |
 
-The manager's About screen (START on the bank list) shows the same credits for the chip it runs on. The xemu device models are in Team
-Resurgent's xemu fork (LGPL-2.1+): `modchip-xenium`, and `modchip-aladdin`, which OMOS added, written from the CPLD's VHDL and the
-SST49LF080A datasheet. The chip facts behind the Aladdin support, with their sources, are in [`docs/aladdin.md`](docs/aladdin.md).
+The manager's About screen (START on the bank list) shows the same credits for the chip it runs on. The xemu device models are
+in OMOS's port to Team Resurgent's ResEmu-X (LGPL-2.1+): their `modchip-xenium`, extended, and `modchip-aladdin`, which OMOS
+added, written from the CPLD's VHDL and the SST49LF080A datasheet. The chip facts behind the Aladdin support, with their
+sources, are in [`docs/aladdin.md`](docs/aladdin.md).
 
 ## Acknowledgements
 
@@ -89,17 +90,18 @@ or damaged title shows an error screen (OMOS codes 80-85; 80-89 is OMOS's range,
 | Image packer | `tools/omos_pack.py` | GPL-2.0-or-later |
 | xemu test harness and the boot suite | `tools/tests/xemu/harness.py`, `tools/tests/xemu/test_boot.py` | GPL-2.0-or-later |
 | OXOS `FLASHBOOT=1` | OXOS fork, branch `omos/xenium-2bl-priming` (`b27a198`, based on v0.6.10) | GPL-2.0 |
-| Xenium emulation fixes | Team Resurgent xemu fork (ChrisGPlugs/xemu), branch `omos/dev` | LGPL-2.1+ / GPL-2.0 |
+| Xenium emulation fixes | port to Team Resurgent's ResEmu-X (ChrisGPlugs/xemu), branch `omos/resemu` | LGPL-2.1+ / GPL-2.0 |
 
 ### Run it
-The tools expect the XODK workspace layout: `omos/`, `OXOS/`, `xemu-xenium/` (built with its `./build.sh`) and `sdk/current/xodk/`
-side by side. The manager also needs `sdk/xodk_memory_units/xodk/`, an XODK built (`make`, then `build/sdk/xodk` copied there)
-from ChrisGPlugs/xodk commit `fab2b67` on the branch `reproducible-builds`: `feature/memory-units-0.1.14` (`845f1ab`) with builds
-that stamp `SOURCE_DATE_EPOCH` instead of the clock, proposed upstream (see `apps/manager/Makefile`). Once an XODK release has both,
-OMOS pins the release.
+The tools expect the XODK workspace layout: `omos/`, `OXOS/`, `xemu-resemu/` (ChrisGPlugs/xemu, branch `omos/resemu`, built
+with its `./build.sh`) and `sdk/current/xodk/` side by side. `OMOS_XEMU=<path to qemu-system-i386>` runs the tests on another
+build, such as the old setup's (branch `omos/dev`). The manager also needs `sdk/xodk_memory_units/xodk/`, an XODK built
+(`make`, then `build/sdk/xodk` copied there) from ChrisGPlugs/xodk commit `fab2b67` on the branch `reproducible-builds`:
+`feature/memory-units-0.1.14` (`845f1ab`) with builds that stamp `SOURCE_DATE_EPOCH` instead of the clock, proposed upstream
+(see `apps/manager/Makefile`). Once an XODK release has both, OMOS pins the release.
 
 ```sh
-python3 -I tools/tests/xemu/test_boot.py --tier standard   # build everything, then boot each case in xemu-xenium; RESULT: PASSED / FAILED
+python3 -I tools/tests/xemu/test_boot.py --tier standard   # build everything, then boot each case in xemu-resemu; RESULT: PASSED / FAILED
 python3 -I tools/tests/xemu/test_boot.py --no-build --only no_manager,bad_header --profiles xemu
 ```
 Evidence goes to `out/tests/boot_<time>/`: per profile and case its screenshots, serial log, xemu's chip log and `state.json`, and
@@ -162,7 +164,7 @@ With a default bank set, the manager first counts down (the settings' timeout) a
 | Bank manager | `apps/manager/` (built on XODK's `xodk::ui` widgets) | GPL-2.0-or-later |
 | Host tests (simulated chip from the datasheet: the guard, the settings copies, power cuts) | `tests/host/` | GPL-2.0-or-later |
 | Test images (OXOS with a splash colour per slot), virtual pad, the manager and settings suites | `tools/tests/xemu/harness.py`, `tools/tests/xemu/test_manager.py`, `test_settings.py` | GPL-2.0-or-later |
-| Xenium emulation: sector and chip erase, programming, bank kept across resets, recovery switch | xemu fork, branch `omos/dev` | LGPL-2.1+ |
+| Xenium emulation: sector and chip erase, programming, bank kept across resets, recovery switch | xemu fork, branch `omos/resemu` | LGPL-2.1+ |
 
 **The flash guard:** the driver refuses every erase and program from 0x100000 to 0x1FFFFF (the manager, the boot bank, the recovery
 BIOS and the top sectors) except OMOS's two 16 KiB settings slots, A at 0x1F8000 (two 8 KiB sectors) and B at 0x1FC000. The host
@@ -189,7 +191,7 @@ copied into RAM (each test image has its own colour, so it names the bank). Evid
 
 ### Banks and restarts
 The bank register is not reset by a reset (OpenXenium's VHDL does not clear it on LPC reset), so after A boots a bank, a reset boots that
-bank again; xemu, now the same, also keeps it across its power cycle, as both are one system reset there. Getting back to the manager takes
+bank again; xemu does the same, and its power cycle, like a reset from its own menu, starts the manager again. Getting back to the manager takes
 a power-off (on hardware, if it de-powers the Xenium's CPLD: to be checked) or the recovery switch.
 
 ## Milestone 3: the 1 MB Aladdin (xemu only)

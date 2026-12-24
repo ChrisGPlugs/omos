@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""PROTECTED (settings addendum v0.2, section 6; decision 45). Power cuts during a settings save on the Xenium, end to end in xemu-xenium.
+"""PROTECTED (settings addendum v0.2, section 6; decision 45). Power cuts during a settings save on the Xenium, end to end in xemu-resemu.
 The manager (the usual build, which writes settings) saves its settings (Y: slot 3 becomes the default) and modchip-xenium's cut-after-writes
 takes the power at one flash write cycle of that save: the cycle lost, or with cut-tear half applied (a program's low four bits, an erase's
 first half). The flash as it was at the cut is then cold-started. (Was omos_cut_test.py, 2026-12-22; docs/testing.md.) The host tests cut

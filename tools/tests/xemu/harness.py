@@ -5,13 +5,13 @@
 
 Sections:
   - paths, profiles, builds and the coloured bank images;
-  - boot(): a case's run in xemu-xenium (each in its own process, the xemu runner below), with what the judges read off it;
+  - boot(): a case's run in xemu-resemu (each in its own process, the xemu runner below), with what the judges read off it;
   - helpers for the flash-style cases, judged from the flash the device saves;
   - suite_main(): every suite's command line, tiers and profiles, the run-again-once-when-xemu-froze rule and DIR/summary.txt;
   - the xemu runner (XEMU_DOC), the virtual pad (PAD_DOC), FATX media (MEDIA_DOC) and the coloured bank images (IMAGES_DOC).
 
 usage (the parts that run as programs):
-  harness.py xemu IMAGE OUT_DIR [...]       boot a flash image in xemu-xenium and drive it (XEMU_DOC)
+  harness.py xemu IMAGE OUT_DIR [...]       boot a flash image in xemu-resemu and drive it (XEMU_DOC)
   harness.py media disk|unit|read ...       FATX hard disks and memory units (MEDIA_DOC)
   harness.py images OUT_DIR [...]           the coloured OXOS bank images (IMAGES_DOC)
   harness.py build PART [PART ...]          build what the suites use: manager|flashboot|stock|images|flash_tool|diag|driver_title
@@ -206,7 +206,7 @@ class Run:
 
 def boot(image, where, steps, profile="xemu", props=(), hold=None, drive=None, disk=None, tsop=None, usb_storage=None, kernel_map=None,
          save_flash=False, window=False, timeout=900, shots=None, chip=None, eeprom=None):
-    """Boots image in xemu-xenium on profile's board and runs steps (XEMU_DOC); where is emptied first. drive: a -drive argument; disk: a raw
+    """Boots image in xemu-resemu on profile's board and runs steps (XEMU_DOC); where is emptied first. drive: a -drive argument; disk: a raw
     hard disk image; save_flash: the device saves the flash after the run (Run.flash). kernel_map: the boot kernel's build folder, so each
     shot carries its fatal error and bug check codes. chip: the device, when it is not the profile's (a wrong-chip case). eeprom: the
     console's EEPROM (a synthetic one, never a console's), as where/eeprom.bin, which xemu then uses and changes."""
@@ -529,7 +529,8 @@ still answers, the emulator works and whatever stopped is the guest: "guest hung
 freeze, so a test must count it as a failure, never run it again.
 """
 
-DEFAULT_XEMU = os.path.join(WS, "xemu-xenium", "build", "qemu-system-i386")
+# The ResEmu-X port (ChrisGPlugs/xemu, branch omos/resemu). OMOS_XEMU names another build, such as the old setup's (omos/dev, in xemu-xenium/).
+DEFAULT_XEMU = os.path.abspath(os.environ.get("OMOS_XEMU") or os.path.join(WS, "xemu-resemu", "build", "qemu-system-i386"))
 QMP_TIMEOUT = 60  # seconds without an answer: xemu froze (as OXOS's tests; with a window xemu sometimes answers after 15 s)
 PROBE_TIMEOUT = 15  # seconds the diagnosis waits for QMP to answer its probe
 
@@ -868,7 +869,7 @@ def xemu_main(argv=None):
     pad = Pad() if a.steps or a.hold else None  # before xemu starts, so xemu binds it to port 1
     if pad and a.hold:
         pad.set(a.hold.upper(), True)
-    # OMOS_XENIUM_PROFILE (xemu-xenium's profile= of modchip-xenium: genuine-ice, openxenium-legacy) runs any suite on that
+    # OMOS_XENIUM_PROFILE (the xemu fork's profile= of modchip-xenium: genuine-ice, openxenium-legacy) runs any suite on that
     # board model; those profiles refuse the old genuine=on, which their own protection map replaces, so it is dropped.
     props = list(a.chip_prop)
     profile = os.environ.get("OMOS_XENIUM_PROFILE", "")

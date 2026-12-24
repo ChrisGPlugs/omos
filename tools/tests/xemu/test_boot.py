@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""Boot and the FLASHBOOT hand-over, end to end in xemu-xenium: OXOS's FLASHBOOT serial boot bank starts the manager (or shows its error
+"""Boot and the FLASHBOOT hand-over, end to end in xemu-resemu: OXOS's FLASHBOOT serial boot bank starts the manager (or shows its error
 screen), the manager boots a bank, and the bank survives resets. Each case is judged from the manager's COM1 log, the chip's log in
 xemu.log, the kernel's fatal error code and the splash the booted bank's 2BL copied into RAM, with screenshots as the evidence.
 (From omos_m1_test.py, omos_m2_test.py and omos_m3_test.py, 2026-12-22; docs/testing.md.)

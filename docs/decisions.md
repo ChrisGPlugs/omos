@@ -552,3 +552,22 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
       `tools/hooks/pre-commit` accepts only Markdown files and `LICENSE` directly in it, and applies every other check
       to them; `docs/repo_hygiene.md`, the README and `THIRD_PARTY_NOTICES.md` say the code is GPL-2.0-or-later and
       the specifications CC BY 4.0. `XENIUM_OPENXENIUM_PROVENANCE.md` (0.4) links each published document in section 6.
+
+## The emulator: ResEmu-X (2026-12-24)
+
+61. **The xemu suites run on OMOS's port to Team Resurgent's ResEmu-X by default: ChrisGPlugs/xemu, branch `omos/resemu`** (owner,
+    2026-12-24; replaces decision 44's `omos/dev` as the default).
+    - **What:** `omos/dev`'s work ported onto ResEmu-X's `teamresurgent` (9e4575f38b), tip acffadaf0a: the board profiles, the Aladdin,
+      the ATA security model, the fault injection and the qtests, with two ResEmu-X bugs fixed (a modchip given with `-device` did not
+      replace the normal flash; the boot ROM's page kept bank 1's bytes after a warm reset into another bank). It is looked for in
+      `xemu-resemu/` beside `omos/`; `OMOS_XEMU` names another build.
+    - **The old setup is kept:** `omos/dev` (8eaaf0b7a0, tagged `omos-milestone/pre-resemu` in the owner's checkout) in `xemu-xenium/`.
+      New xemu work goes on a feature branch from `omos/resemu`.
+    - **What differs there:** a reset from the host (QMP `system_reset`) is a power cycle, so it clears the bank and the TSOP latch, and a
+      changed flash is written back to the image file. The harness therefore resets through the SMC and runs on a copy of each image.
+      A hand-started xemu has no such copy: never point it at a release image.
+    - **Tested on both builds (2026-12-23/24):** the full tier's suites pass on both, with one open point. In that run `power_cut` failed
+      three times at cut 1626 (twice on `omos/dev`, once on `omos/resemu`): two button presses never reached the manager and one xemu
+      froze. The same cut then passed 40 of 40, ten times with the old and the new harness on each build. The cause is not known; a new
+      failure of this kind should be looked into, not only run again. `hdd_security` and the EEPROM `library` case were run again after
+      mistakes in how the run was set up, and passed.

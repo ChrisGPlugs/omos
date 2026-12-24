@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""The EEPROM backup in the Xenium's settings, end to end in xemu-xenium (OMOS EEPROM backup design v2, sections 3 and 6): the manager's
+"""The EEPROM backup in the Xenium's settings, end to end in xemu-resemu (OMOS EEPROM backup design v2, sections 3 and 6): the manager's
 EEPROM tab stores, restores and removes it, finishes an unfinished removal, ends a conflict, and saves a copy to the hard disk. The manager is
 the usual build (one built with OMOS_SETTINGS_WRITES=0 offers none of this). The console's EEPROM is synthetic: patterns with valid
 checksums (synthetic_eeprom), never a console's. The device saves the whole flash after the run; the case checks what changed, and that no

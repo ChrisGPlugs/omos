@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""The manager's settings, end to end in xemu-xenium: which copy a boot reads, damaged copies, saves into the right slot, refused saves and
+"""The manager's settings, end to end in xemu-resemu: which copy a boot reads, damaged copies, saves into the right slot, refused saves and
 another firmware's data. (From omos_m2_test.py, omos_m3_test.py and omos_genuine_test.py, 2026-12-22; docs/testing.md.) The power cuts are
 test_power_cut.py's.
 

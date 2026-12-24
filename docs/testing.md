@@ -2,12 +2,13 @@
 # Testing
 
 OMOS is tested in four tiers. The host tests are in `tests/host/`, the xemu suites in `tools/tests/xemu/` (one script per feature, sharing
-`harness.py`), and the hardware tests are a checklist run by hand. The xemu suites run on the xemu-xenium fork (ChrisGPlugs/xemu, branch
-`omos/dev`), which models the Xenium (three board profiles) and the 1 MB Aladdin. They also run on its port to Team Resurgent's ResEmu-X
-(branch `omos/resemu`): the harness resets the console through the SMC, because ResEmu-X takes a reset from the host for a power cycle, and
-gives each run its own copy of the start image, because ResEmu-X writes a changed flash back to its file. Each script lists its cases at the
-top (`--help`), and `--list` prints which profiles each case runs on in each tier. Decision 59 records how the tests reached this layout
-(the test audit, [testing_audit.md](testing_audit.md)).
+`harness.py`), and the hardware tests are a checklist run by hand. The xemu suites run on OMOS's port to Team Resurgent's ResEmu-X
+(ChrisGPlugs/xemu, branch `omos/resemu`, in `xemu-resemu/` beside `omos/`), which models the Xenium (three board profiles) and the 1 MB
+Aladdin. There a reset from the host is a power cycle and a changed flash is written back to its file, so the harness resets the console
+through the SMC and gives each run its own copy of the start image. The old setup, branch `omos/dev` in `xemu-xenium/`, still works:
+`OMOS_XEMU=../xemu-xenium/build/qemu-system-i386 make test-full` (decision 61). Each script lists its cases at the top (`--help`), and
+`--list` prints which profiles each case runs on in each tier. Decision 59 records how the tests reached this layout (the test audit,
+[testing_audit.md](testing_audit.md)).
 
 ## Tiers
 

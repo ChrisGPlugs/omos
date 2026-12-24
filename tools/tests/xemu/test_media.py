@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""Writing a bank from a file, end to end in xemu-xenium: the manager's file browser on a FATX hard disk and on memory units in a front
+"""Writing a bank from a file, end to end in xemu-resemu: the manager's file browser on a FATX hard disk and on memory units in a front
 port, the wrong-size refusal, and the memory-unit layouts other formatters leave. (From omos_m2_test.py and omos_m3_test.py, 2026-12-22;
 docs/testing.md.) The fast host test of short memory-unit reads is tests/host/test_memory_units.cpp.
 

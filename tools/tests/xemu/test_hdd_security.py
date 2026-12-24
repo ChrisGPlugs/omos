@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""The hard disk security library end to end in xemu-xenium (docs/libraries_plan.md, phase 5; decision L8). (Was omos_hdd_test.py,
+"""The hard disk security library end to end in xemu-resemu (docs/libraries_plan.md, phase 5; decision L8). (Was omos_hdd_test.py,
 2026-12-22; docs/testing.md.)
 
 usage: test_hdd_security.py [--tier standard|full] [--out DIR] [--no-build] [--list]
 
 One case, lock_unlock (listed under the xemu profile; it runs no OMOS image). It builds tests/titles/hddtest and boots it on OXOS's serial
-kernel in xemu-xenium, whose IDE drive models ATA security (the ide-hd property security-state, a file that outlives each run as a drive
+kernel in xemu-resemu, whose IDE drive models ATA security (the ide-hd property security-state, a file that outlives each run as a drive
 keeps its passwords). Each boot is a power-on: xemu is started, the title runs one step, xemu is stopped. The disk, the EEPROM (so the
 console's hard disk key) and the security state are kept from one boot to the next:
   1 lock    Operation B locks the drive (the state file then holds security enabled, a user password and the master password, L2);
@@ -17,7 +17,7 @@ console's hard disk key) and the security state are kept from one boot to the ne
 Then a boot of a fresh disk locked with a password this console does not derive: the kernel's unlock is refused and it stops at fatal
 error 6 (so a title that runs is evidence that the kernel unlocked the drive, L7).
 
-The BIOS boots from the Xenium device's bank 0 (the console's own flash, tsop-path), as xemu-xenium loads no BIOS without a modchip device
+The BIOS boots from the Xenium device's bank 0 (the console's own flash, tsop-path), as xemu-resemu loads no BIOS without a modchip device
 (xemu.toml still names it as flashrom_path: without one, xemu's front end never starts the machine). xemu is stopped by its PID. Output:
 DIR/xemu/lock_unlock/<boot>/ (serial.log, xemu.log, state.txt after the boot, with the master password written as <master>) and
 DIR/summary.txt. The drive state, disk and EEPROM live in a temporary folder outside DIR, removed at the end. The master password is read
@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H  # noqa: E402
 
 OMOS, WS = H.OMOS, H.WS
-XEMU = os.path.join(WS, "xemu-xenium", "build", "qemu-system-i386")
+XEMU = H.DEFAULT_XEMU
 BIOS = os.path.join(WS, "OXOS", "build", "kernel", "trace_basic", "bios.bin")
 DISK = os.path.join(WS, "OXOS", "third_party", "xemu_dashboard", "xemu_dashboard.qcow2")
 TITLE = os.path.join(OMOS, "tests", "titles", "hddtest")

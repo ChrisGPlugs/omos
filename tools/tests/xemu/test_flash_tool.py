@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""The OMOS flash tool (apps/flash_tool/), end to end in xemu-xenium: for each case a flash image is made, the tool is run from the hard disk
+"""The OMOS flash tool (apps/flash_tool/), end to end in xemu-resemu: for each case a flash image is made, the tool is run from the hard disk
 (OXOS's dashboard list on C: names it) and driven through the virtual pad, and the case is judged from the tool's lines on COM1
 (OMOS_FLASH: ..., the same lines as its log file), its log file read back off the disk, and the whole flash as the device saved it after the
 run, region by region against the image before the run. (From omos_flash_test.py, 2026-12-22; docs/testing.md.)

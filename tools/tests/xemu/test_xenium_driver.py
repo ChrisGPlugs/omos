@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # SPDX-FileCopyrightText: 2026 OMOS contributors
-"""The Xenium driver's guest test (OMOS's Xenium spec v0.1, 4.4) in xemu-xenium: tests/titles/xenium_driver_test runs as the flash title
+"""The Xenium driver's guest test (OMOS's Xenium spec v0.1, 4.4) in xemu-resemu: tests/titles/xenium_driver_test runs as the flash title
 under OXOS's FLASHBOOT serial kernel, once per modchip-xenium profile, and prints its checks on COM1. (Was omos_driver_test.py, 2026-12-22;
 docs/testing.md.)
 
