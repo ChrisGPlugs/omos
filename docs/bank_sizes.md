@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 OMOS contributors -->
 # 512 KiB and 1 MiB banks from the console
 
-**Status: phase 1 approved with a change (2026-12-24); this is the revised design, for approval. Nothing here is built.** It would replace
+**Status: approved (2026-12-24), all questions answered (section 10). Nothing here is built yet.** It will replace
 decision 58's "256 KiB banks only". What changed: OMOS picks the bank itself and moves images when it has to (sections 2 to 5).
 
 The aim: write and boot 512 KiB and 1 MiB BIOS images on Xenium-family chips from the console, without losing a bank by surprise and
@@ -100,6 +100,15 @@ There are three outcomes:
 2. **There is room, but not in the right place.** Only possible for a 512 KiB file. The plan has one move and the write.
 3. **There is not enough room.** The owner picks what to remove, then sees the plan.
 
+### Replacing one image, and COPY
+
+- **REPLACE THIS BIOS**, in a used bank's tools, is ADD with that image already picked for removal. A file of the same size takes the same
+  bank, and auto-boot comes back after the verify if it was on that image. A file of another size goes through the placement rules above,
+  with the replaced image's space counted as free: the plan may include a move, or ask for more images to remove. Auto-boot is then
+  turned off if it was on the replaced image, and the plan says so.
+- **COPY** picks its place by the same rules, a move included, and does not ask for a target. When there is no room it is refused: a copy
+  never removes an image.
+
 ### The plan, shown once
 
 The move and the write, with NO selected first:
@@ -164,8 +173,17 @@ free space is always enough.** A 512 KiB image never has to move.
 then the one whose move frees bank 7.
 
 **Images OMOS has no record of are not moved.** A used bank without a recorded hash may be half of a 512 KiB image that other firmware left.
-Moving half of it would break it without anyone noticing. If neither image has a record, the plan is refused with the reason. The owner can
-add that image again from its file, or remove it.
+Moving half of it would break it without anyone noticing. If neither image has a record, the plan is refused before anything is written.
+The refusal names the bank and says what the owner can do:
+
+```
+NO ROOM FOR "BIOS 512" (512 KB) WITHOUT MOVING AN IMAGE
+SLOT 4 (NO NAME) HOLDS AN IMAGE OMOS HAS NO RECORD OF.
+IT MAY BE HALF OF A LARGER ONE, SO OMOS DOES NOT MOVE IT.
+IF YOU KNOW YOU DO NOT NEED IT, ERASE SLOT 4 YOURSELF AND TRY AGAIN.
+```
+
+Both banks are named when erasing either would do. OMOS never offers to erase it from this screen.
 
 ### The steps
 
@@ -335,8 +353,10 @@ command, and a sample of the programming: the first and last 32 writes and a cop
 | media | `add_free`: 256 KiB files fill the free banks in the right order; a 512 KiB file goes into the free pair | xemu | Xen3 |
 | media | `add_move`: a 512 KiB file with 3 and 6 free: the plan's text, NO first (nothing changes), then YES; the moved image is the auto-boot one and still auto-boots | genuine-ice | Xen3 |
 | media | `add_remove`: a 1 MiB file over used banks; a 512 KiB file with one image picked | xemu | Xen3 |
+| media | `replace`: the same size keeps the bank and auto-boot; another size is placed by the rules | xemu | Xen3 |
+| manager | `copy_place`: COPY finds its own bank; with no room it is refused and nothing is written | xemu | Xen3 |
 | media | `split`: a 256 KiB file with a 1 MiB image removed; the other three banks are empty | genuine-ice | Xen3 |
-| media | `move_unknown`: neither image has a record: refused, nothing written | xemu | Xen3 |
+| media | `move_unknown`: neither image has a record: refused, the bank named and erasing it suggested, nothing written | xemu | Xen3 |
 | media | `write_hdd`: refuses a 300 KiB file instead of a 512 KiB one; on the Aladdin still the 512 KiB one | as now | as now |
 | settings | `layout_default`: auto-boot off when its image is removed, moved when it is moved | openxenium-legacy | Xen3 |
 | flash_tool | `settings` keeps layouts 1 to 4 on an update | xemu | Xen3 |
@@ -371,9 +391,7 @@ With GPL images only. Read a full backup of the flash first.
 
 Step 6 is worth doing on a chip that can be reflashed externally.
 
-## 10. Answers and open questions
-
-### Answered by the owner (2026-12-24)
+## 10. The owner's answers (2026-12-24)
 
 | Question | Answer |
 |---|---|
@@ -384,15 +402,6 @@ Step 6 is worth doing on a chip that can be reflashed externally.
 | Join banks and keep their contents | future work, on the same mechanism |
 | Refusing to save over newer settings | yes, in 0.1.1 |
 | The 512 KiB test image | OXOS with a different, marked lower half; boot it and read the whole bank back |
-
-### New questions
-
-Each has a recommendation, so "yes to all" is enough to start phase 2.
-
-1. **Replacing one particular image.** ADD never overwrites a used bank, so updating the BIOS in slot 3 would mean erasing it first. Add
-   **REPLACE THIS BIOS** to a used bank's tools? It is ADD with that image already ticked for removal; at the same size the new one takes
-   the same bank, and auto-boot comes back after the verify, as today. *Recommended: yes.*
-2. **Images without a record are never moved.** The plan is refused if only those could move, because one may be half of a larger image left
-   by other firmware. The alternative is to move them after a warning. *Recommended: refuse.*
-3. **COPY.** Let it pick its place by the same rules, rather than asking for a target? *Recommended: yes*, and refuse it when there is no
-   room, since a copy is not worth losing an image for.
+| Replacing one particular image | yes: REPLACE THIS BIOS. Another size goes through the normal placement rules |
+| Images without a record | never moved. The refusal names the bank and suggests erasing it by hand, if the owner knows it is not needed |
+| COPY | picks its place by the same rules, and is refused when there is no room |
