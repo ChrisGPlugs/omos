@@ -93,7 +93,7 @@ or damaged title shows an error screen (OMOS codes 80-85; 80-89 is OMOS's range,
 | Xenium emulation fixes | port to Team Resurgent's ResEmu-X (ChrisGPlugs/xemu), branch `omos/resemu` | LGPL-2.1+ / GPL-2.0 |
 
 ### Run it
-The tools expect the XODK workspace layout: `omos/`, `OXOS/`, `xemu-resemu/` (ChrisGPlugs/xemu, branch `omos/resemu`, built
+The tools expect the XODK workspace layout: `omos/`, `OXOS/`, `xemu-resemu/` (ChrisGPlugs/xemu, branch `omos/resemu`, 518cc2dbe7 or later, built
 with its `./build.sh`) and `sdk/current/xodk/` side by side. `OMOS_XEMU=<path to qemu-system-i386>` runs the tests on another
 build, such as the old setup's (branch `omos/dev`). The manager also needs `sdk/xodk_memory_units/xodk/`, an XODK built
 (`make`, then `build/sdk/xodk` copied there) from ChrisGPlugs/xodk commit `fab2b67` on the branch `reproducible-builds`:

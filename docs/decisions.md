@@ -589,8 +589,15 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     - **Cost:** one more settings save a change. A power cut between that save and the erase leaves a whole bank marked not finished and
       without its name; writing it again is always safe.
     - **Tests:** a power cut at every flash write cycle on the simulated chips; `test_bank_power_cut.py` on the four boards. The Aladdin's
-      power cuts need xemu's modchip-aladdin with `cut-after-writes` (branch `omos/aladdin-powercut` from `omos/resemu`).
+      power cuts need xemu's modchip-aladdin with `cut-after-writes` (decision 64).
 
 63. **OMOS does not save over settings a newer OMOS wrote** (owner, 2026-12-24). A whole copy with a higher format version stops every
     settings save (`NEWER_SETTINGS`), every bank change and auto-boot; the flash tool's settings reset, asked twice, is the way out.
     `docs/settings_format.md` says what every later format must keep for this to work. 0.1.0 does not have this rule.
+
+64. **OMOS's xemu suites require ChrisGPlugs/xemu, branch `omos/resemu`, at 518cc2dbe7 or later** (owner, 2026-12-24; moves decision 61's
+    tip on from acffadaf0a).
+    - **Why:** that commit gives modchip-aladdin the Xenium device's power-cut injection (`cut-after-writes`, `cut-tear`, `report-writes`).
+      `test_bank_power_cut` needs it on the Aladdin; an older build refuses the options.
+    - **Checked on that build:** xemu's `xenium-test` (38 of 38) and `aladdin-test` (6 of 6).
+    - **OMOS only:** this injection is not proposed to ResEmu-X or xemu.

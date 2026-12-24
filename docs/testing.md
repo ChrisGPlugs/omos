@@ -3,9 +3,9 @@
 
 OMOS is tested in four tiers. The host tests are in `tests/host/`, the xemu suites in `tools/tests/xemu/` (one script per feature, sharing
 `harness.py`), and the hardware tests are a checklist run by hand. The xemu suites run on OMOS's port to Team Resurgent's ResEmu-X
-(ChrisGPlugs/xemu, branch `omos/resemu`, in `xemu-resemu/` beside `omos/`), which models the Xenium (three board profiles) and the 1 MB
+(ChrisGPlugs/xemu, branch `omos/resemu`, 518cc2dbe7 or later (decision 64), in `xemu-resemu/` beside `omos/`), which models the Xenium (three board profiles) and the 1 MB
 Aladdin. There a reset from the host is a power cycle and a changed flash is written back to its file, so the harness resets the console
-through the SMC and gives each run its own copy of the start image. The old setup, branch `omos/dev` in `xemu-xenium/`, still works:
+through the SMC and gives each run its own copy of the start image. The old setup, branch `omos/dev` in `xemu-xenium/`, still works, except for `test_bank_power_cut` on the Aladdin:
 `OMOS_XEMU=../xemu-xenium/build/qemu-system-i386 make test-full` (decision 61). Each script lists its cases at the top (`--help`), and
 `--list` prints which profiles each case runs on in each tier. Decision 59 records how the tests reached this layout (the test audit,
 [testing_audit.md](testing_audit.md)).
@@ -131,6 +131,7 @@ counts, and must not let two runs build the same title at once.
 | `test_settings` settings, genuine-ice ("guest hung") | 2026-12-21 (twice) and 2026-12-22 | 1 | The runner, not a hang, in the two runs whose logs survive: it took a screenshot while the machine was in reset, could not read its memory and stopped the run. Fixed in `0d6dd54`. The first run's log was overwritten by its rerun; its report looked the same. |
 | `test_eeprom_backup` store | 2026-12-21, once | 1 | Unknown. xemu itself froze (QMP silent) after "store OK"; the case passed when run again, which overwrote the log. |
 | `test_power_cut` to_b, cut 1626 | 2026-12-23, three times in one side-by-side run of both xemu builds | 5 | Not proven; load is plausible. Once xemu froze (old build, genuine-ice), twice a button press never reached the manager, so the next save was not tried (old build, openxenium-legacy; ResEmu-X build, genuine-ice). The settings themselves were intact in both. Afterwards 40 of 40 runs passed, four at once: 10 for each pairing of the old and new harness with the old and new xemu build. |
+| `test_power_cut` to_b, cut 2169, openxenium-legacy | 2026-12-24, once (full tier, stopped after it) | 1 | xemu froze (QMP silent, no CPU use) while the runner read the screen's memory at the bank list, before the button press that starts the save: nothing had been written and no cut had happened, so it says nothing about OMOS. Not load. Why xemu froze is not known. |
 
 If one of these comes back in a run with one xemu, it is not load: keep its folder before running it again, and investigate.
 
