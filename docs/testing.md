@@ -113,6 +113,31 @@ froze, and the suite runs that case once more and says so in its summary (`rerun
 twice fails. A guest that hangs while QMP answers is OMOS's or the kernel's failure and never runs again. `test_harness.py` checks both
 diagnoses on real runs. The power-cut, HDD security and kernel contract suites manage their own runs and are not run again.
 
+### One xemu at a time
+
+The tiers run their suites one after another, so only one suite's xemu runs at once. Keep it that way: a tier result counts only from such
+a run. A script that runs suites side by side (to compare two xemu builds, say) must run each failed case again alone before the failure
+counts, and must not let two runs build the same title at once.
+
+### Known one-off failures
+
+| Case | Seen | xemus at once | Cause |
+|---|---|---|---|
+| `test_settings` settings, genuine-ice ("guest hung") | 2026-12-21 (twice) and 2026-12-22 | 1 | The runner, not a hang, in the two runs whose logs survive: it took a screenshot while the machine was in reset, could not read its memory and stopped the run. Fixed in `0d6dd54`. The first run's log was overwritten by its rerun; its report looked the same. |
+| `test_eeprom_backup` store | 2026-12-21, once | 1 | Unknown. xemu itself froze (QMP silent) after "store OK"; the case passed when run again, which overwrote the log. |
+| `test_power_cut` to_b, cut 1626 | 2026-12-23, three times in one side-by-side run of both xemu builds | 5 | Not proven; load is plausible. Once xemu froze (old build, genuine-ice), twice a button press never reached the manager, so the next save was not tried (old build, openxenium-legacy; ResEmu-X build, genuine-ice). The settings themselves were intact in both. Afterwards 40 of 40 runs passed, four at once: 10 for each pairing of the old and new harness with the old and new xemu build. |
+
+If one of these comes back in a run with one xemu, it is not load: keep its folder before running it again, and investigate.
+
+### The move to ResEmu-X (2026-12-23)
+
+| Harness | xemu build | Full tier | Failures |
+|---|---|---|---|
+| before `be99705` | old (`omos/dev`) | 16 of 16 steps | none |
+| before `be99705` | ResEmu-X (`omos/resemu`) | 13 of 15 steps | 9 cases: restart (4) and boot_tsop (3), as a host reset is a power cycle there; rename_default (2), as a changed flash was written back to a shared start image. `be99705` fixes both. |
+| `be99705` | both, side by side | 35 of 42 suite runs | cut 1626 (3 runs, above); eeprom_backup library (2) and hdd_security (2), mistakes of the comparison script, which passed when run again. |
+| `be99705`, at `68fca8e` | ResEmu-X, alone (2026-12-24) | 16 of 16 steps, 109.6 min | none, and no reruns; cut 1626 passed on both boards |
+
 ## PROTECTED tests
 
 A PROTECTED test is the regression test for a bug found on real hardware (or a real regression found otherwise). **A PROTECTED test is
