@@ -306,7 +306,7 @@ The Aladdin's bank sizes do not change. It has one bank, so there is nothing to 
 
 ## 9. Tests
 
-"X3" means the three Xenium profiles: `xemu`, `genuine-ice` and `openxenium-legacy`.
+"Xen3" means the three Xenium profiles: `xemu`, `genuine-ice` and `openxenium-legacy`.
 
 ### Host (fast tier)
 
@@ -329,19 +329,19 @@ command, and a sample of the programming: the first and last 32 writes and a cop
 
 | Suite | Case | Standard | Full |
 |---|---|---|---|
-| boot | `boot_512`, `boot_1m`: from a bank **written on the console** | X3 | X3 |
-| manager | `list` for all five layouts (packer-made, a quick listing) | xemu | X3 |
-| manager | `copy_verify` for 7 to 8 | xemu | X3 |
-| media | `add_free`: 256 KiB files fill the free banks in the right order; a 512 KiB file goes into the free pair | xemu | X3 |
-| media | `add_move`: a 512 KiB file with 3 and 6 free: the plan's text, NO first (nothing changes), then YES; the moved image is the auto-boot one and still auto-boots | genuine-ice | X3 |
-| media | `add_remove`: a 1 MiB file over used banks; a 512 KiB file with one image picked | xemu | X3 |
-| media | `split`: a 256 KiB file with a 1 MiB image removed; the other three banks are empty | genuine-ice | X3 |
-| media | `move_unknown`: neither image has a record: refused, nothing written | xemu | X3 |
+| boot | `boot_512`, `boot_1m`: from a bank **written on the console** | Xen3 | Xen3 |
+| manager | `list` for all five layouts (packer-made, a quick listing) | xemu | Xen3 |
+| manager | `copy_verify` for 7 to 8 | xemu | Xen3 |
+| media | `add_free`: 256 KiB files fill the free banks in the right order; a 512 KiB file goes into the free pair | xemu | Xen3 |
+| media | `add_move`: a 512 KiB file with 3 and 6 free: the plan's text, NO first (nothing changes), then YES; the moved image is the auto-boot one and still auto-boots | genuine-ice | Xen3 |
+| media | `add_remove`: a 1 MiB file over used banks; a 512 KiB file with one image picked | xemu | Xen3 |
+| media | `split`: a 256 KiB file with a 1 MiB image removed; the other three banks are empty | genuine-ice | Xen3 |
+| media | `move_unknown`: neither image has a record: refused, nothing written | xemu | Xen3 |
 | media | `write_hdd`: refuses a 300 KiB file instead of a 512 KiB one; on the Aladdin still the 512 KiB one | as now | as now |
-| settings | `layout_default`: auto-boot off when its image is removed, moved when it is moved | openxenium-legacy | X3 |
-| flash_tool | `settings` keeps layouts 1 to 4 on an update | xemu | X3 |
-| bank_power_cut | **`move` (PROTECTED)**: one cut in each of the six steps of `add_move`; the image boots by itself afterwards from wherever it is | genuine-ice, 6 cuts | X3, 12 cuts each |
-| bank_power_cut | **`layout_join`, `layout_split` (PROTECTED)**: cuts in the first save, the erase, the program and the last save | genuine-ice, 4 cuts each | X3, 4 each |
+| settings | `layout_default`: auto-boot off when its image is removed, moved when it is moved | openxenium-legacy | Xen3 |
+| flash_tool | `settings` keeps layouts 1 to 4 on an update | xemu | Xen3 |
+| bank_power_cut | **`move` (PROTECTED)**: one cut in each of the six steps of `add_move`; the image boots by itself afterwards from wherever it is | genuine-ice, 6 cuts | Xen3, 12 cuts each |
+| bank_power_cut | **`layout_join`, `layout_split` (PROTECTED)**: cuts in the first save, the erase, the program and the last save | genuine-ice, 4 cuts each | Xen3, 4 each |
 
 The add cases can boot what they wrote, so `boot_512` and `boot_1m` may end up as the last step of `add_free` and `add_remove`. The names
 would be kept.
