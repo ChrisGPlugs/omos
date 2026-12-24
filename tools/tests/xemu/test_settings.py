@@ -21,9 +21,13 @@ Cases:
                   A keeps every byte, and after a reset the manager reads A
   foreign         genuine-ice: copy A OMOS's, slot B another firmware's data: the save stops and asks; B (no) leaves it; after a reset A (yes)
                   replaces it; A keeps every byte and nothing outside B changed
+  newer_omos      PROTECTED (decision 63) copy A OMOS's (default slot 3), copy B whole but in a newer format: no auto-boot, Y is not saved, an
+                  erase does not start, and the flash keeps every byte
+  foreign_change  genuine-ice: as foreign, then banks are erased: the question comes before the bank is touched; slot 4 with B (no) is erased
+                  and nothing saved; slot 3 with A (yes) is marked, erased and saved in slot B
 Output: DIR/<profile>/<case>/ and DIR/summary.txt; exit status 0 when every case passed.
 """
-import os, re, sys
+import os, re, struct, sys, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H  # noqa: E402
@@ -187,6 +191,62 @@ def flash_case(case):
     return fn
 
 
+def newer_copy(flash):
+    """A whole settings copy in slot B as a newer OMOS might write it: envelope version 2 (Xenium) or record version 2 (Aladdin)."""
+    _, slot, size, envelope = omos_settings.sectors(len(flash))
+    record = bytearray(omos_settings.encode(9, 0, 0, 1, {3: "NEWER"}))
+    omos_settings.place(flash, bytes(record), slot)
+    struct.pack_into("<H", flash, slot + 4, 2)
+    if envelope:
+        struct.pack_into("<I", flash, slot + 0x3C, zlib.crc32(bytes(flash[slot:slot + 0x3C])))
+
+
+def newer_omos(ctx, profile, where):
+    chip = H.chip_of(profile)
+    start = H.pack_image(where + "_start.bin", chip=chip, banks={3: ctx.images.file(3)}, settings={"default": 3, "timeout": 1, "names": {3: "Red"}},
+                         patch=newer_copy)
+    before = open(start, "rb").read()
+    to_erase = ["press:START", "wait:0.5"] + ["press:DOWN"] * (2 if chip == "xenium" else 1) + ["press:A", "wait:0.5", "shot:confirm", "press:A"]
+    steps = H.LIST_START + ["press:Y", "until:settings saved (default): SETTINGS FROM A NEWER OMOS@30", "wait:0.5", "shot:refused", "press:A", "wait:0.5"] \
+        + to_erase + ["until:bank 3: before the change: SETTINGS FROM A NEWER OMOS@30", "wait:1.5", "shot:erase_refused"]
+    run = H.boot(start, where, steps, profile, save_flash=True, window=ctx.window, timeout=300)
+    os.remove(start)
+    if H.panic(run):
+        return False, H.panic(run)
+    kept = run.flash == before
+    told = "from a newer OMOS (0: not); nothing is saved over them" in run.serial and "auto-boot: off, the settings are from a newer OMOS" in run.serial
+    ok = kept and told and "auto-boot slot" not in run.serial and "OMOS: erase" not in run.serial
+    return ok, f"told and no auto-boot {told}; Y and ERASE refused; the whole flash kept {kept}"
+
+
+def foreign_change(ctx, profile, where):
+    new = ctx.once("release_xenium", lambda: H.pack_release("xenium", os.path.join(ctx.out, "images", "omos_xenium_2mb.bin"),
+                                                            H.FLASHBOOT["xenium"], H.MANAGER_ISO, H.NEW_VERSION))
+    before = genuine_start(new, "foreign")
+    start = where + "_start.bin"
+    os.makedirs(os.path.dirname(start), exist_ok=True)
+    open(start, "wb").write(before)
+    erase = ["press:START", "wait:0.5", "press:DOWN", "press:DOWN", "press:A", "wait:0.5", "press:A"]
+    steps = H.LIST_START + ["press:DOWN"] + erase + [
+        "until:bank 4: before the change: ANOTHER FIRMWARE'S DATA IS THERE@30", "wait:1", "shot:question", "press:B",
+        "until:bank 4: before the change: OK@30", "until:erase 4: OK@60", "until:settings not saved (erase)@10", "wait:1", "press:A",
+        "until:bank 4: OK empty@30", "wait:0.5", "press:UP"] + erase + [
+        "until:bank 3: before the change: ANOTHER FIRMWARE'S DATA IS THERE@30", "wait:1", "press:A",
+        "until:bank 3: before the change: OK@30", "until:erase 3: OK@60", "until:settings saved (erase): OK@30", "wait:1.5"]
+    run = H.boot(start, where, steps, profile, save_flash=True, window=ctx.window, timeout=300)
+    os.remove(start)
+    if H.panic(run):
+        return False, H.panic(run)
+    after = run.flash
+    copies = [omos_settings.read(after, slot) for slot, _ in SETTINGS]
+    erased = after[:0x80000] == b"\xFF" * 0x80000 and after[0x80000:0x1F8000] == before[0x80000:0x1F8000]
+    clean = [c for c in copies if c and omos_settings.UNFINISHED_MARK not in c["hashes"].values()]
+    newest = max((c for c in copies if c), key=lambda c: c["sequence"], default=None)
+    marks = ["bank 4: before the change: OK, not marked" in run.serial, "bank 3: before the change: OK, marked not finished" in run.serial]
+    ok = all(marks) and erased and newest is not None and newest in clean and newest["names"][3] == "" and all(copies)
+    return ok, f"slots 3 and 4 erased, the rest kept {erased}; the newest copy is generation {newest['sequence'] if newest else None}, no mark left"
+
+
 X, A, GENUINE, LEGACY = H.XENIUMS, ("aladdin1mb",), ("genuine-ice",), ("openxenium-legacy",)
 CASES = [
     H.Case("bad_settings", manager_case("bad_settings"), standard=LEGACY + A, full=H.ALL),
@@ -196,6 +256,8 @@ CASES = [
     H.Case("settings", flash_case("settings"), standard=GENUINE),
     H.Case("save_refused", flash_case("save_refused"), standard=GENUINE),
     H.Case("foreign", flash_case("foreign"), standard=GENUINE),
+    H.Case("newer_omos", newer_omos, standard=GENUINE + A, full=H.ALL),
+    H.Case("foreign_change", foreign_change, standard=GENUINE),
 ]
 
 if __name__ == "__main__":
