@@ -46,12 +46,12 @@ writes `DIR/<profile>/<case>/` (serial.log, xemu.log, screenshots, state.json) a
 
 ```
 tests/host/                    host tests (C++23, no framework): test_xenium, test_aladdin, test_settings, test_settings_backup, test_bank_change,
-                               test_install, test_eeprom, test_eeprom_service, test_hdd, test_report, test_memory_units (XODK's
+                               test_records, test_bankplan, test_install, test_eeprom, test_eeprom_service, test_hdd, test_report, test_memory_units (XODK's
                                memory-unit reader on a fake unit); check_settings_format.py, check_manifest_regions.py,
                                check_fatx_names.py
 tools/tests/xemu/harness.py    the shared part: paths, builds, profiles, boot() (each run in its own xemu process), the suite runner,
                                the xemu runner and virtual pad, FATX media, the coloured bank images
-tools/tests/xemu/test_*.py     boot, manager, settings, media, power_cut, bank_power_cut, flash_tool, xenium_driver, eeprom_backup, hdd_security,
+tools/tests/xemu/test_*.py     boot, manager, settings, media, bank_sizes, power_cut, bank_power_cut, flash_tool, xenium_driver, eeprom_backup, hdd_security,
                                kernel_contract, diag, harness, boot_time, reproducible
 tools/tests/run_tier.py        the tiers (the top-level Makefile's test-* targets)
 tests/titles/                  test titles the suites run: xenium_driver_test, libprobe, eepromtest, hddtest
@@ -68,12 +68,13 @@ flash reads), and `aladdin1mb` is the modchip-aladdin device. `harness.profile_e
 
 | Suite | standard | full |
 |---|---|---|
-| test_boot | the boot cases on the boards they apply to (256 KiB banks on the three Xenium profiles, the user bank on the Aladdin; TSOP, restart and auto-boot on all four); error screens on xemu and aladdin1mb; the disk cases on xemu; 3 cold boots on xemu and openxenium-legacy | every case on every profile it applies to; 10 cold boots on each Xenium profile. The 512 KiB and 1 MiB layout cases and disk_control stay on xemu |
+| test_boot | the boot cases on the boards they apply to (256 KiB banks on the three Xenium profiles, the user bank on the Aladdin; TSOP, restart and auto-boot on all four); error screens on xemu and aladdin1mb; the disk cases on xemu; 3 cold boots on xemu and openxenium-legacy | every case on every profile it applies to; 10 cold boots on each Xenium profile. boot_512, boot_1m and disk_control stay on xemu: test_bank_sizes boots such banks on all three |
 | test_manager | xemu and aladdin1mb (the Aladdin-only cases on the Aladdin); erase_refused on genuine-ice | list, erase and guard on all four; copy_verify on each Xenium profile |
 | test_settings | genuine-ice (settings, save_refused, foreign, foreign_change, newer_keep, newer_reset, newer_backup, upgrade_010), openxenium-legacy (rename_default, bad_settings, newer_damaged), aladdin1mb (settings_reset, bad_settings, newer_keep, newer_reset, upgrade_010) | the Xenium manager cases and newer_backup on each Xenium profile, bad_settings, newer_keep, newer_reset and upgrade_010 on all four |
 | test_media | xemu (write_hdd, write_mu), aladdin1mb (all five) | write_hdd and write_mu on all four; the memory-unit layout cases on xemu and aladdin1mb |
+| test_bank_sizes | add_free and add_remove on the three Xenium profiles; add_move, split and reuse_unrecorded on genuine-ice; the others on xemu | every case on the three Xenium profiles |
 | test_power_cut | genuine-ice, 4 cut points a scenario | genuine-ice every point (23 a scenario); openxenium-legacy 4 a scenario |
-| test_bank_power_cut | write_auto on all four, copy_auto on genuine-ice; 2 cut points a case | write_auto on all four, copy_auto on the three Xenium profiles; 4 cut points a case |
+| test_bank_power_cut | write_auto on all four, 2 cut points; move (6 cuts, one a step), layout_join and layout_split (4 cuts each) on genuine-ice | write_auto on all four, 4 cut points; move (12 cuts), layout_join and layout_split on the three Xenium profiles |
 | test_flash_tool | the 7 core cases (fresh, update, same, wrong_chip, settings, write_fail, backup_keep) on every profile they apply to | all 19 cases (the Xenium-only ones on the three Xenium profiles) |
 | test_xenium_driver | the three Xenium profiles | same |
 | test_eeprom_backup | genuine-ice; the library title (no modchip) | same |
@@ -93,10 +94,12 @@ tests) and of a bank's write and erase (the four `Bank…SurvivesAPowerCutAtEver
 the host run. The fast tier keeps all eight tests but runs them at a subset of the cut points (`--sampled`, `tests/host/test.hpp`): the
 first 32 and last 32 writes, and every 17th between. 17 is coprime with the 4 cycles of a program and the 6 of an erase, so every phase of
 each flash command is still cut somewhere; a stride of 16 would only ever cut the same phase. The standard and full tiers cut at every
-write. `tests/host/run_shares.py` runs the host tests in four processes side by side, each test in exactly one.
+write, with one exception: the bank plans (`test_bankplan.cpp`, decision 68). Their move test cuts at every write there too, the replace, join,
+split and removal tests at every fifth, which is coprime with 4 and 6. `tests/host/run_shares.py` runs each host test in its own process, up to
+eight at a time.
 
-In xemu, `test_power_cut` cuts settings saves and `test_bank_power_cut` cuts the real manager while it writes or copies over the
-auto-boot bank. The Aladdin's cuts need modchip-aladdin's `cut-after-writes` (xemu branch `omos/aladdin-powercut`).
+In xemu, `test_power_cut` cuts settings saves and `test_bank_power_cut` cuts the real manager while it writes the
+auto-boot bank, moves an image, and joins or splits banks. The Aladdin's cuts need modchip-aladdin's `cut-after-writes` (decision 64).
 
 ## Start images
 
@@ -108,11 +111,11 @@ selection of 0.0.12, so `update` and `write_fail` failed on `openxenium-legacy`.
 
 ## Layouts written by the tests
 
-`test_boot`'s `boot_512` and `boot_1m` and `test_manager`'s `list` boot Xenium banks of 512 KiB (slot 8) and 1 MiB (slot 9). The test
-builds their start images with `omos_pack.py --settings --layout …`, writing a layout into the settings that the console cannot make: in
-0.1.0 the manager only reads the layout, and every bank a user can write is 256 KiB (decision 58). These cases cover the driver and the
-manager's handling of those layouts, not a feature available on hardware, and run on the xemu profile only until the bank-size
-milestone. The `write_hdd` cases check the refusal of a 512 KiB file for a 256 KiB bank.
+`test_boot`'s `boot_512` and `boot_1m`, `test_manager`'s `list` and `test_bank_sizes`' `list_layouts` start from layouts `omos_pack.py --layout`
+wrote. `test_bank_sizes` makes such banks with the manager itself and boots them (decision 68).
+
+The coloured 512 KiB images are one OXOS image in the upper half, which the console starts from, and another, in the opposite colour, in the
+lower half: a mix-up of the halves shows in the splash or in the byte comparison. They are not native 512 KiB BIOSes. The 1 MiB image is OXOS's own.
 
 ## When xemu freezes
 
@@ -135,7 +138,7 @@ counts, and must not let two runs build the same title at once.
 | `test_eeprom_backup` store | 2026-12-21, once | 1 | Unknown. xemu itself froze (QMP silent) after "store OK"; the case passed when run again, which overwrote the log. |
 | `test_power_cut` to_b, cut 1626 | 2026-12-23, three times in one side-by-side run of both xemu builds | 5 | Not proven; load is plausible. Once xemu froze (old build, genuine-ice), twice a button press never reached the manager, so the next save was not tried (old build, openxenium-legacy; ResEmu-X build, genuine-ice). The settings themselves were intact in both. Afterwards 40 of 40 runs passed, four at once: 10 for each pairing of the old and new harness with the old and new xemu build. |
 | `test_power_cut` to_b, cut 2169, openxenium-legacy; `test_settings` foreign, genuine-ice | 2026-12-24, once each | 1 | xemu froze: the deadlock below. Fixed in the harness. |
-| `test_bank_power_cut` copy_auto, xemu | 2026-12-24, once | 1 | DOWN counted twice, so ERASE was picked instead of COPY. Real controllers were being swapped on the PC in those seconds; that is very likely the cause. |
+| `test_bank_power_cut` copy_auto (a case until decision 68), xemu | 2026-12-24, once | 1 | DOWN counted twice, so ERASE was picked instead of COPY. Real controllers were being swapped on the PC in those seconds; that is very likely the cause. |
 | `test_flash_tool` fresh, openxenium-legacy | 2026-12-24, once | 1 | One A press had no effect. No controller was connected near it. Not known. state.json now records each press's time. |
 
 **The deadlock (found 2026-12-24).** The harness reads the screen with QMP's `pmemsave`, which holds xemu's global lock and waits for the GPU
@@ -176,7 +179,9 @@ bug gets a regression test in the lowest tier that can reproduce it, marked PROT
 | Genuine protection map (0x1C0000-0x1DFFFF) | decision 36 | host XeniumReportsTheMeasuredProtection, XeniumTreatsOddProtectionAsUnknown, XeniumKeepsTheRecoveryAreaAndUnqualifiedSettings; `test_xenium_driver` and `test_diag` on genuine-ice | fast, standard |
 | Settings slot alternation across a cold boot | 0.0.14, decision 45 | host EnvelopeLoadTakesTheNewestGoodCopyAndWritesNothing, EnvelopeKeepsEveryRule; `test_settings` settings, rename_default, settings_reset | fast, standard |
 | Power cut during a settings save | decision 42 | host EnvelopeSaveSurvivesAPowerCutAtEveryWrite and the three Backup…SurvivesAPowerCutAtEveryWrite tests; `test_power_cut` to_a, to_b | fast (sampled), standard |
-| A half-written auto-boot bank booted by itself after a power cut (0.1.0, found by review, reproduced in xemu) | decision 62, fixed in 0.1.1 | host BankWriteSurvivesAPowerCutAtEveryWriteXenium / Aladdin, BankEraseSurvivesAPowerCutAtEveryWriteXenium / Aladdin; `test_bank_power_cut` write_auto, copy_auto | fast (sampled), standard |
+| A half-written auto-boot bank booted by itself after a power cut (0.1.0, found by review, reproduced in xemu) | decision 62, fixed in 0.1.1 | host BankWriteSurvivesAPowerCutAtEveryWriteXenium / Aladdin, BankEraseSurvivesAPowerCutAtEveryWriteXenium / Aladdin; `test_bank_power_cut` write_auto (copy_auto until decision 68, which says where its cover went) | fast (sampled), standard |
+| No image is lost or left half-written and unmarked by a move or a change of bank sizes (found in design, before any release) | decision 68 | host MoveSurvivesAPowerCut…, and the replace, join, split and removal tests in test_bankplan; `test_bank_power_cut` move, layout_join, layout_split | fast (sampled), standard |
+| A reset leaves only TSOP and erases nothing; missing settings leave found banks; old data is never erased unsaid | decision 65 | host ResetLeavesOnlyTsop…, PlanTextNamesWhatItTouches; `test_settings` newer_reset; `test_bank_sizes` reuse_unrecorded, found_banks | fast, standard |
 | Settings from a newer OMOS were overwritten (0.1.0, found by review) | decision 63, fixed in 0.1.1 | host NewerSettingsAreNeverOverwritten, NewerSettingsResetSurvivesAPowerCut; `test_settings` newer_keep, newer_reset | fast, standard |
 | A reset must keep a readable EEPROM backup | decisions 48 and 63 | host NewerSettingsResetSurvivesAPowerCut; `test_settings` newer_backup | fast, standard |
 | An upgrade must keep 0.1.0's banks, names and auto-boot | decision 63 | host SettingsOf010KeepEveryBank; `test_settings` upgrade_010 (0.1.0's bytes, tests/host/settings_010.hpp) | fast, standard |
@@ -204,6 +209,21 @@ genuine Xenium-ICE, Aladdin 1 MB), with the release images:
 7. **eepromhw** (`tests/hardware/eepromhw`, `STEP=backup`, `edit`, `restore`, one run each): the chip equals the backup at the end.
 8. **hddhw** on an expendable drive only (`tests/hardware/hddhw`, `STEP=a`, power cycle, `STEP=b`, cold boot, `STEP=verify`): the
    kernel unlocks the drive after the power cycle (L7, L14, L28).
+9. **Bank sizes** (OpenXenium and genuine Xenium-ICE; decision 68), with GPL images only, after a full backup of the flash:
+   a. Add a 512 KiB image with a pair of banks free. The other banks are unchanged (VERIFY). Boot it, then power off and on.
+      **Then read the whole bank back and compare it with the file.** The image is OXOS's 256 KiB BIOS with a different, marked lower half, so
+      only the read-back proves that the lower half is there. *It is not a native 512 KiB BIOS*: it starts from its upper half alone.
+   b. Fill the banks so that 3 and 6 are free, with auto-boot on the image in 4. Add the 512 KiB image: the plan says the image moves to 6. NO:
+      nothing changed. YES: it moved, verifies, and auto-boots after a power-off at the wall.
+   c. Add a 1 MiB image over used banks. Answer NO once: nothing changed. Then YES: the plan names the right images. Boot it.
+   d. Set the 1 MiB bank as auto-boot, power off at the wall, and check that it starts.
+   e. Add a 256 KiB image and remove the 1 MiB one. The other three banks are empty, and auto-boot is off.
+   f. Pull the power while an image is being moved, then again while a 1 MiB image is being written. The manager starts, the moved image is there
+      and boots, and unfinished banks say NOT FINISHED. Add the file again and boot it.
+   g. Note how long a move and the 512 KiB and 1 MiB writes take, for the README.
+   h. Genuine only: the diagnostic's protection report is the same before and after.
+
+   Step f is worth doing on a chip that can be reflashed externally.
 
 ## Coverage map
 
@@ -217,7 +237,9 @@ Where each behaviour is tested. Decision 59 lists where each test of the old lay
 | Banks list, copy, verify, erase, refusals | test_xenium, test_aladdin | test_manager |
 | Settings format, envelope, slots, damage, a newer format | test_settings, test_bank_change, check_settings_format.py | test_settings |
 | Power cuts during saves | test_settings, test_settings_backup | test_power_cut |
-| Power cuts while a bank is written, copied over or erased | test_bank_change | test_bank_power_cut (write, copy) |
+| Power cuts while a bank is written or erased | test_bank_change | test_bank_power_cut write_auto |
+| Bank sizes: where an image goes, moves, removals, the question's text | test_bankplan | test_bank_sizes |
+| Power cuts in a move, a join and a split | test_bankplan | test_bank_power_cut move, layout_join, layout_split |
 | Writing a bank from a disk or memory unit | test_memory_units (short reads) | test_media |
 | The flash tool's install, manifest and refusals | test_install, check_manifest_regions.py, check_fatx_names.py | test_flash_tool |
 | EEPROM library and backup | test_eeprom, test_eeprom_service, test_settings_backup | test_eeprom_backup |

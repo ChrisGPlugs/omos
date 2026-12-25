@@ -141,7 +141,7 @@ console's own flash (TSOP), and:
 | A | boots the bank: its slot into 0xEF, then a restart (an empty or not finished bank is refused) |
 | X | renames the bank on an on-screen keyboard (START saves, BACK cancels) |
 | Y | makes it the default bank (Y again: no default) |
-| START | the bank's tools: copy into another bank of its size (not on the 1 MB Aladdin, which has one user bank), erase, verify against the hash recorded when it was written, check the flash guard; each asks first |
+| START | the tools: ADD A BIOS (from any row, the TSOP's too), REPLACE THIS BIOS, COPY THIS BIOS (not on the 1 MB Aladdin, which has one user bank), erase, verify against the hash recorded when it was written, check the flash guard; each asks first, and where something is written or erased, NO is selected first |
 
 The other tabs: **SETTINGS** (the copy in use, auto-boot, what each settings slot holds), **EEPROM** and **HARD DISK** (the console report),
 **ABOUT** (the name and the credits). On a Xenium the EEPROM tab also shows the **EEPROM backup in the modchip** (none, stored and verified,
@@ -150,13 +150,19 @@ applies: back it up into the modchip, restore it to this console (a copy of the 
 finish a removal, and save a copy to the hard disk. Each asks first; B answers no. The 1 MB Aladdin keeps no backup in its settings
 ([`docs/decisions.md`](docs/decisions.md) 48-49).
 
-**Bank sizes in 0.1.x:** from the console every user bank is 256 KiB, and BIOS images must be 256 KiB. The manager reads the settings'
-layout but has no way to change it, and the browser refuses other sizes. The driver and the manager also handle the Xenium's 512 KiB and
-1 MiB layouts, but only an image packed on the PC with `omos_pack.py --layout` (as below) has one. Those layouts are tested in xemu only,
-never on hardware, and choosing them on the console is planned for a future milestone (decision 58).
+**Bank sizes** (since the bank-size milestone; not in 0.1.0 or 0.1.1, which take 256 KiB only). A Xenium's user megabyte holds BIOS images of
+256 KiB, 512 KiB and 1 MiB, and the file's size decides the bank: pick the file, and OMOS finds the place. When there is room, but not in
+one piece, it moves one 256 KiB image, with its name, hash and auto-boot. When there is not enough room, it lists the images and you tick
+what to remove. Then one question shows the whole plan, naming every image that is lost, with NO selected first. The 1 MB Aladdin has one
+256 KiB bank and refuses other sizes. The rules are in [`docs/bank_sizes.md`](docs/bank_sizes.md), the decision is 68. Tested in xemu;
+the hardware test is still to come.
 
-**If the power goes while a bank is written, copied over or erased**, the bank shows NOT FINISHED: WRITE IT AGAIN OR ERASE IT. OMOS does
-not boot it, by itself or with A, until that is done; auto-boot is off if it pointed there, and Y sets it again (decision 62).
+A settings reset lists only TSOP afterwards: no bank is erased, and its space is used for new images when you say yes to a plan that names
+it. When the settings are missing or damaged, the banks are listed as FOUND, NO RECORD and still boot (decision 65).
+
+**If the power goes while a bank is written or erased**, the bank shows NOT FINISHED: WRITE IT AGAIN OR ERASE IT. OMOS does
+not boot it, by itself or with A, until that is done; auto-boot is off if it pointed there, and Y sets it again (decision 62). An image being moved is there, whole, whenever
+the power goes: in its old place or in the new one.
 
 With a default bank set, the manager first counts down (the settings' timeout) and boots it, unless a button is pressed or held.
 
@@ -176,7 +182,7 @@ Since the common Xenium driver ([`docs/decisions.md`](docs/decisions.md) 34-43):
 settings slots, which every build writes (decision 50; `OMOS_SETTINGS_WRITES=0` builds one that refuses them). Each
 slot holds a settings envelope ([`docs/settings_format.md`](docs/settings_format.md)); another firmware's data there is replaced only
 with the owner's yes, and `tools/tests/xemu/test_power_cut.py` cuts the power during a save
-(`test_bank_power_cut.py`: while a bank is written). Every bank switch is
+(`test_bank_power_cut.py`: while a bank is written, and in each step of a move and of a change of bank sizes). Every bank switch is
 primed, read back and undone after. Each xemu suite runs its cases on the board profiles
 they apply to (`xemu`, `genuine-ice`, `openxenium-legacy`, `aladdin1mb`; `--profiles` picks some): `test_xenium_driver.py` runs the
 driver's guest test on the three Xenium profiles, `test_diag.py` the read-only diagnostic (`apps/diag/`).

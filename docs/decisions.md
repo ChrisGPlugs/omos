@@ -457,7 +457,7 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
       after the owner flash-tests the 0.1.0 image on a Xenium and the Aladdin. The release notes name OXOS `b27a198`
       on the public fork as the kernel's corresponding source ([`publish_plan.md`](licensing/publish_plan.md)).
 
-58. **0.1.0 offers 256 KiB banks only; 512 KiB and 1 MiB banks come in a future milestone** (owner, 2026-12-22).
+58. **0.1.0 offers 256 KiB banks only; 512 KiB and 1 MiB banks come in a future milestone** (owner, 2026-12-22). *Superseded by decision 68.*
     - **What:** from the console, every user bank is 256 KiB (the default layout) and BIOS images must be 256 KiB. The
       manager reads the settings' layout but never changes it, the browser refuses other sizes, and the flash tool
       writes only the manager and the boot bank. The Xenium's 512 KiB and 1 MiB layouts work in the driver and the
@@ -628,3 +628,21 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
 
 67. **Which tests run when** (owner, 2026-12-25): the fast tier on every commit, the standard tier before a merge, the full tier alone before a
     release. The full tier runs every standard case, so the two are not run one after the other for the same candidate (`docs/testing.md`).
+
+## Larger banks from the console (2026-12-25)
+
+68. **512 KiB and 1 MiB banks from the console; OMOS picks the place** (owner, 2026-12-24 and 2026-12-25; the design:
+    [`bank_sizes.md`](bank_sizes.md)). Supersedes decision 58.
+    - **What:** ADD A BIOS takes 256 KiB, 512 KiB and 1 MiB files on a Xenium, and the size decides the bank. With room in the wrong place OMOS moves
+      one 256 KiB image; with too little room the owner ticks what to remove. REPLACE THIS BIOS and COPY use the same rules; COPY never
+      removes an image. The 1 MB Aladdin keeps its one 256 KiB bank.
+    - **One question for the whole plan, NO first.** It names every image that is lost and says what happens to auto-boot.
+    - **The order that is safe against a power cut:** a first save marks what is about to change; the image to move is copied, compared and only
+      then takes its new place in one save; then the erase, the write, and a last save (`src/bankplan/`). An image without a recorded hash is
+      never moved: it may be half of a larger one.
+    - **The settings format stays version 1.** Two more marks (decision 65) are reserved values of the hash field, like decision 62's.
+    - **Tests:** every arrangement of the banks and a power cut at every write cycle of a move on the simulated chip; `test_bank_sizes.py` and
+      `test_bank_power_cut.py` (move, layout_join, layout_split) in xemu. **COPY no longer writes over a bank**, so `test_bank_power_cut`'s
+      PROTECTED copy_auto case (decision 62) has nothing left to test: `write_auto`, now through REPLACE THIS BIOS, keeps the auto-boot
+      bank's cut, and `move` cuts a copy.
+    - **Still to come:** the hardware test on the OpenXenium and the genuine Xenium-ICE ([`testing.md`](testing.md), checklist 9).

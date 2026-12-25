@@ -2,8 +2,8 @@
 <!-- SPDX-FileCopyrightText: 2026 OMOS contributors -->
 # 512 KiB and 1 MiB banks from the console
 
-**Status: approved (2026-12-24), all questions answered (section 10). Nothing here is built yet.** It will replace
-decision 58's "256 KiB banks only". What changed: OMOS picks the bank itself and moves images when it has to (sections 2 to 5).
+**Status: approved (2026-12-24), all questions answered (section 10), and built on the branch `omos/bank-sizes` (decision 68, which
+supersedes 58). Tested in xemu; the hardware test is still to come.** What changed: OMOS picks the bank itself and moves images when it has to (sections 2 to 5).
 
 The aim: write and boot 512 KiB and 1 MiB BIOS images on Xenium-family chips from the console, without losing a bank by surprise and
 without a power cut leaving a bank that looks good and is not.
@@ -428,6 +428,11 @@ command, and a sample of the programming: the first and last 32 writes and a cop
 | flash_tool | `settings` keeps layouts 1 to 4 on an update | xemu | Xen3 |
 | bank_power_cut | **`move` (PROTECTED)**: one cut in each of the six steps of `add_move`; the image boots by itself afterwards from wherever it is | genuine-ice, 6 cuts | Xen3, 12 cuts each |
 | bank_power_cut | **`layout_join`, `layout_split` (PROTECTED)**: cuts in the first save, the erase, the program and the last save | genuine-ice, 4 cuts each | Xen3, 4 each |
+
+**As built:** the layout cases are one suite, `test_bank_sizes.py`, since they share their start images and judges. `copy_verify` for 7 to 8
+is its `copy_512`, `add_remove` has a second case `add_pick`, `reset_only_tsop` is part of `test_settings` newer_reset, and `layout_default` is
+part of `add_move` and `split`. The host tests cut a move at every write cycle after all (six minutes for the whole run), the other plans at
+every fifth.
 
 The add cases can boot what they wrote, so `boot_512` and `boot_1m` may end up as the last step of `add_free` and `add_remove`. The names
 would be kept.

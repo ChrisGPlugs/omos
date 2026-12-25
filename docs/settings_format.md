@@ -99,7 +99,7 @@ envelope and no backup.
 | 18 | 2 | auto-boot timeout, seconds (0-60): how long a button press can stop it |
 | 20 | 12 | reserved, 0 |
 | 32 | 7 x 32 | the names of slots 3-9: printable ASCII, zero-terminated (31 characters at most) |
-| 256 | 7 x 16 | slots 3-9: the first 16 bytes of the bank's SHA-256 when OMOS or the packer last wrote it; all zero means none; the text `OMOS-UNFINISHED!` is the unfinished mark (below) |
+| 256 | 7 x 16 | slots 3-9: the first 16 bytes of the bank's SHA-256 when OMOS or the packer last wrote it; all zero means none; the texts `OMOS-UNFINISHED!`, `OMOS-NO-RECORD!!` and `OMOS-FOUND-BANK!` are marks (below) |
 | 368 | 144 | reserved, 0 |
 
 A copy is **good** when its magic, version, size and CRC match, every field is in range (a valid layout, a default
@@ -109,10 +109,18 @@ record with reserved bytes set belongs to a later version and is not read as thi
 On the Aladdin the rest of each sector stays erased (0xFF); on the Xenium the record is the envelope's payload.
 
 **The unfinished mark** (decision 62, since 0.1.1): the 16 ASCII bytes `OMOS-UNFINISHED!` in a slot's hash field say that the bank was
-being written, copied over or erased and that this did not finish. OMOS saves it, with the bank's name cleared and auto-boot off when it
+being written or erased and that this did not finish. OMOS saves it, with the bank's name cleared and auto-boot off when it
 pointed there, before it touches the bank, and clears it only when the bank was written and compared, or erased. A marked bank is not
 booted, not auto-booted, not made the default and not copied. The format's version stays 1: OMOS 0.1.0 reads such a record as an ordinary
 hash that does not match the bank.
+
+**The no-record mark** (decision 65, since the bank sizes): `OMOS-NO-RECORD!!` says that a settings reset left the slot out of the list. The bank
+is not shown, not booted and counts as free space; a plan that uses it while it still holds data says so. A reset writes it for every bank of
+the default layout. An older OMOS lists such a bank, without a name.
+
+**The found mark** (decision 65): `OMOS-FOUND-BANK!` says that the settings were missing or damaged when OMOS first listed the bank. It is
+listed as FOUND, NO RECORD and boots; a plan may use its space, but names it. Naming the bank clears the mark. Neither mark changes the
+format's version. An empty name with an all-zero hash stays what it was in 0.1.0: a bank with a record, which is never taken for free.
 
 **A newer version** (decision 63, since 0.1.1): so that an older OMOS can recognise settings it does not understand, every later format
 keeps, for a record, the magic, version, size and the CRC-32 of bytes 16 to size - 1; for an envelope, the magic, version, the header
@@ -131,7 +139,7 @@ Every later format also keeps these places in the record, which stays at 0x40 of
 
 Names, hashes and the auto-boot bank of an older copy beside a newer one are not used.
 
-**The reset of a newer OMOS's settings** writes the defaults to the slot without the newest of them and erases the other slot last; the Aladdin erases both sectors, the newer copy last. So a power cut leaves the newer settings or the defaults, never an older copy.
+**The reset of a newer OMOS's settings** writes the defaults to the slot without the newest of them and erases the other slot last; the same on both chips. The defaults carry the no-record mark for every bank. So a power cut leaves the newer settings or the defaults, never an older copy.
 Its EEPROM backup is carried over when OMOS can read it: the envelope is version 1, only the record in it is newer, and the backup's CRC
 matches. With a newer envelope it cannot be read and is lost, which the warning says. A backup in an older copy is not taken: it may be one the
 newer OMOS removed. So a later format should change the record's version and leave the envelope's alone, as long as it can.
@@ -142,7 +150,7 @@ newer OMOS removed. So a later format should change the record's version and lea
   Xenium: the envelope's generation; the Aladdin: the record's sequence), compared modulo 2^32: a is newer than b when
   `(int32_t)(a - b) > 0`. Two good Xenium copies with the same generation (OMOS never writes that): A wins, the manager
   logs it, and the next save writes generation + 1 to B. With neither good, the defaults apply in memory: four
-  256 KiB banks, no default bank, 5 s, no names, no hashes. Nothing is stored until the user saves.
+  256 KiB banks (the Aladdin: one), each with the found mark, no default bank, 5 s, no names. Nothing is stored until the user saves.
 - **Writing** goes to the slot that does **not** hold the winner (with none: A), with number = the winner's + 1, or 1.
   The winner is never touched, so a power cut at any moment leaves the old settings or the new, never a mix.
   - Xenium: erase the target's sectors one by one, each read back FF; program the whole slot except the commit byte

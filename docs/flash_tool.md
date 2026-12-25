@@ -55,7 +55,7 @@ Every question starts on its safe answer (NO, CANCEL, KEEP THE SETTINGS); B is t
 | THE MANIFEST'S REGION ... IS NOT ONE OF OMOS'S OWN / OVERLAPS ... | a manifest that would write somewhere OMOS does not own | refused for safety; use an image from an OMOS release |
 | NOTHING TO WRITE | that version is already on the chip, byte for byte | nothing to do; restart if you like |
 | WARNING: X IS OLDER THAN THE OMOS ON THE CHIP | a downgrade | answer YES only if you mean it |
-| WARNING: THIS OMOS READS SETTINGS FORMAT N | the settings on the chip are another format | keep them (the default). If a newer OMOS wrote them, this one boots banks but changes nothing; a reset loses the bank names, auto-boot, and the other settings, and erases no bank. A stored EEPROM backup is kept when this OMOS can read it; the tool says when it cannot |
+| WARNING: THIS OMOS READS SETTINGS FORMAT N | the settings on the chip are another format | keep them (the default). If a newer OMOS wrote them, this one boots banks but changes nothing; a reset loses the bank names, auto-boot, and the other settings, and every bank except TSOP leaves the list; its space is reused for new images, and nothing is erased until then. A stored EEPROM backup is kept when this OMOS can read it; the tool says when it cannot |
 | WRITING OMOS: DO NOT POWER OFF | the write is running | wait; it takes seconds |
 | WRITING FAILED: ... FAILED AT SECTOR 0x...... | a sector would not erase or program | do not restart; try again, or write the image another way (PrometheOS Tools, a programmer); send `omos_flash.log` |
 | OMOS X IS ON THE CHIP | written and read back | restart |
