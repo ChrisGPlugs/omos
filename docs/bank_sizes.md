@@ -93,7 +93,8 @@ START, then **ADD A BIOS**, from any row. The browser takes 256 KiB, 512 KiB and
 | 1 MiB | bank 9, if all four are free |
 
 A bank is **free** when it was read and every byte is FF, when it is marked not finished, or when it has **no record** (after a settings
-reset, section 6). A bank in the list is not free, even without a name or a hash. A free 512 KiB or 1 MiB bank counts as two or four free ones.
+reset, section 6). A bank in the list is not free, even without a name or a hash. One listed as **found, no
+record** (section 6) may be used, but only by a plan whose confirmation names it. A free 512 KiB or 1 MiB bank counts as two or four free ones.
 Banks still being read are waited for.
 
 **Space that still holds unrecorded data is used last.** Of the possible plans OMOS takes the one that erases the least of it, then the one
@@ -316,6 +317,7 @@ The records say which banks exist, so after a reset the list shows no bank excep
 - **How it is stored:** a second reserved value in the hash field, `OMOS-NO-RECORD!!`. A reset saves layout 0 with that mark on slots 3 to 6. The
   list leaves such slots out. A write clears the mark.
 - **0.1.0 and 0.1.1 on such a chip** show the four banks as used, without names. Nothing is lost by going back.
+- **A stored EEPROM backup is kept** whenever OMOS can read it (decision 48).
 - **An unrecorded bank can come back** only by adding its file again. "Join these banks" (section 3) could later offer this too.
 
 What each kind of settings gives:
@@ -324,8 +326,16 @@ What each kind of settings gives:
 |---|---|
 | 0.1.0's or 0.1.1's, named or not | every bank of their layout, with names, hashes and auto-boot. An upgrade never looks like a reset |
 | after a reset | TSOP only |
-| none, or both copies damaged | the four 256 KiB banks as found. Nobody chose to reset: they may be banks flashed without settings, or lost to a fault |
+| none, or both copies damaged | the four 256 KiB banks as **found, no record**: see below |
 | a newer OMOS's, kept | the banks of its layout, read only (decision 63) |
+
+**Found, no record.** Nobody chose to reset here: the banks may have been flashed without settings, or a fault may have cost the settings.
+
+- The list shows each used one with FOUND, NO RECORD in place of its name. It boots, like any bank.
+- It is never treated as free silently. A plan may use its space, after empty space, and then names it: "SLOT 4 (FOUND, NO RECORD) WILL BE ERASED".
+- It is never moved: it may be a piece of a larger image.
+- The first save must not turn it into something else, so that save gives each used bank a third reserved value, `OMOS-FOUND-BANK!`. Giving
+  the bank a name makes it an ordinary recorded bank without a hash.
 
 The warning before a reset, with NO first:
 
@@ -333,14 +343,14 @@ The warning before a reset, with NO first:
 RESET THE SETTINGS?
 LOST: BANK NAMES, AUTO-BOOT AND ALL OTHER SETTINGS.
 EVERY BANK EXCEPT TSOP LEAVES THE LIST. ITS SPACE WILL BE REUSED FOR NEW IMAGES; NOTHING IS ERASED UNTIL THEN.
-AN EEPROM BACKUP STORED IN THE SETTINGS IS LOST TOO: SAVE IT TO THE HARD DISK OR A MEMORY UNIT FIRST.
+THE EEPROM BACKUP STORED IN THE SETTINGS IS KEPT.
   > NO, KEEP THEM
     YES, RESET THE SETTINGS
 ```
 
-The last line appears only on a Xenium, when a backup is stored or cannot be ruled out. OMOS cannot save the EEPROM to a memory unit yet, so
-this milestone either adds that or leaves those words out (section 10).
-
+The last line appears only when a backup is stored. When the settings are a newer OMOS's in a format this one cannot parse, it reads instead:
+"AN EEPROM BACKUP IN THEM CANNOT BE READ BY THIS OMOS AND IS LOST: SAVE THE EEPROM TO THE HARD DISK FIRST". Saving it to a memory unit is a
+separate small task (decision 66); the text names the memory unit once that exists.
 
 ## 7. The genuine Xenium's protected area
 
@@ -380,6 +390,8 @@ The Aladdin's bank sizes do not change. It has one bank, so there is nothing to 
 | Plans | every arrangement (free, used, no record, not finished, 512 KiB, 1 MiB), file size and set of removals: the place, the moves, the images lost; at most one move; unrecorded data is erased only when nothing else fits, never moved, and always named in the plan |
 | **Reset (PROTECTED)** | only TSOP is left, and every byte outside the settings slots is the same; a power cut in it leaves the old settings or the reset |
 | **Upgrade (PROTECTED)** | 0.1.0's and 0.1.1's records keep every bank, name, hash and auto-boot, unnamed banks too; they are never read as a reset |
+| **Found, no record (PROTECTED)** | blank and damaged settings list every used bank; the mark survives saves; no plan uses such a bank without naming it, or moves it |
+| **EEPROM backup through a reset (PROTECTED)** | kept byte for byte when readable, at every power cut |
 | Range | no plan leaves 0x000000-0x0FFFFF or touches a bank its text does not name |
 | Auto-boot on a replacement | the same and another size: off in every save before the last, then on the new image's bank; a power cut at any point leaves it off or on a whole, verified image |
 | Settings follow the image | after a move: the name, hash and auto-boot at the new slot and nowhere else; everything else unchanged |
@@ -409,7 +421,8 @@ command, and a sample of the programming: the first and last 32 writes and a cop
 | media | `move_unknown`: neither image that could move has a hash: the removal list comes up and names them; NO writes nothing | xemu | Xen3 |
 | media | **`reuse_unrecorded` (PROTECTED)**: after a reset, adding a file over old data says it will be erased; NO writes nothing, YES erases and writes only that space | genuine-ice | Xen3 |
 | settings | **`reset_only_tsop` (PROTECTED)**: the list shows only TSOP and no bank byte changed, also after a power-off | genuine-ice | Xen3 |
-| settings | **`newer_keep`, `upgrade_010` (PROTECTED)**: from 0.1.1, unchanged | as now | as now |
+| settings | **`found_banks` (PROTECTED)**: settings erased or damaged: the banks are listed as found and boot; a plan over one names it, NO writes nothing | xemu | Xen3 |
+| settings | **`newer_keep`, `newer_backup`, `upgrade_010` (PROTECTED)**: from 0.1.1, unchanged | as now | as now |
 | media | `write_hdd`: refuses a 300 KiB file instead of a 512 KiB one; on the Aladdin still the 512 KiB one | as now | as now |
 | settings | `layout_default`: auto-boot off when its image is removed, moved when it is moved | openxenium-legacy | Xen3 |
 | flash_tool | `settings` keeps layouts 1 to 4 on an update | xemu | Xen3 |
@@ -459,13 +472,8 @@ Step 6 is worth doing on a chip that can be reflashed externally.
 | Data without a record | never moved, but a confirmed plan may erase it, and says so (changed the same day) |
 | Newer settings | Keep (first) or Reset, asked twice. Keep changes nothing (in 0.1.1) |
 | A settings reset | leaves only TSOP, erases nothing, and warns about everything that is lost |
+| Settings missing or damaged | the banks are listed as "found, no record": they boot, and a plan that uses their space names them |
+| A stored EEPROM backup in a reset | kept whenever OMOS can read it; the warning says it is lost only when it cannot |
+| EEPROM backup to a memory unit | a separate small task (decision 66) |
 | Upgrade from 0.1.0 | its settings are records: every bank stays |
 | COPY | picks its place by the same rules, and is refused when there is no room |
-
-### For the owner to check
-
-1. **A chip without readable settings is not treated as reset:** its banks are listed as found. Otherwise a fault, or banks flashed without settings,
-   would make every bank disappear.
-2. **A stored EEPROM backup:** today a reset of settings OMOS can read carries the backup forward (decision 48). The new warning says it is lost.
-   This design follows the warning, so decision 48's answer 5 would change.
-3. **Saving the EEPROM to a memory unit** does not exist yet. It is small, and could be part of this milestone.
