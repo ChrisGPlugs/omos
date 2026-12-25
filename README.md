@@ -63,8 +63,8 @@ The code is GPL-2.0-or-later; the research specifications in [`docs/research/spe
 
 ```sh
 make test-fast        # every commit: host tests, power cuts sampled, under a minute
-make test-standard    # every merge to dev: every power cut, then each xemu suite on its standard profiles, about 46 minutes
-make test-full        # before each release: every case on every profile, boot time, two builds compared, about 1 h 50 min
+make test-standard    # every merge to dev: every power cut, then each xemu suite on its standard profiles, about an hour
+make test-full        # before each release: every case on every profile, boot time, two builds compared, about 3 h 30 min
 make test-hardware    # prints the hardware checklist, run by hand on each chip
 ```
 What each tier runs, the board profiles, the PROTECTED tests and the hardware checklist: [`docs/testing.md`](docs/testing.md).

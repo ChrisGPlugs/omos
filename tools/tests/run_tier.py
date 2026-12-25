@@ -8,7 +8,7 @@ usage: run_tier.py fast|standard|full [--out DIR] [--only SUITE,...] [--no-build
   fast      the host tests with the power cuts sampled, and the host checks (no xemu): every commit, under a minute
   standard  the host tests with every power cut, then each xemu suite on its standard profiles: before a merge to dev, about an hour
   full      the host tests, then each xemu suite with every case on every profile, the harness checks, the boot time and two clean builds
-            compared byte for byte: before each release, about 1 h 50 min
+            compared byte for byte: before each release, about 3 h 30 min
 The standard and full tiers build everything once (harness.py build), then run each suite with --no-build. Output: DIR (default
 out/tests/<tier>_<time>/) with one folder and log per suite and DIR/summary.txt. Exit status 0 when every suite passed. A failed suite
 does not stop the tier (--stop: it does); the summary lists it. A failed build always stops it.

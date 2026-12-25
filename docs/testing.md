@@ -16,7 +16,7 @@ through the SMC and gives each run its own copy of the start image. The old setu
 |---|---|---|---|---|
 | fast | `make test-fast` | every commit | under 1 min | the host tests with the power cuts sampled, the memory-unit test, the three host checks |
 | standard | `make test-standard` | before a merge to `dev` | about 1 h | the host tests with every power cut, then each xemu suite once on its standard profiles |
-| full | `make test-full` | before each release, with nothing else running | about 2 h 30 min | the host tests, every xemu case on every profile it applies to, every power-cut point, 10 cold boots, the harness checks, the boot time, two clean builds compared byte for byte |
+| full | `make test-full` | before each release, with nothing else running | about 3 h 30 min | the host tests, every xemu case on every profile it applies to, every power-cut point, 10 cold boots, the harness checks, the boot time, two clean builds compared byte for byte |
 | hardware | `make test-hardware` (prints the checklist) | before each release, and on a new board or kernel | by hand | [the checklist below](#hardware-checklist), on each chip |
 
 **The rule** (decision 67): fast on every commit, standard before a merge, full **alone** before a release. Do not run the tiers back to back: the
@@ -140,6 +140,7 @@ counts, and must not let two runs build the same title at once.
 | `test_power_cut` to_b, cut 2169, openxenium-legacy; `test_settings` foreign, genuine-ice | 2026-12-24, once each | 1 | xemu froze: the deadlock below. Fixed in the harness. |
 | `test_bank_power_cut` copy_auto (a case until decision 68), xemu | 2026-12-24, once | 1 | DOWN counted twice, so ERASE was picked instead of COPY. Real controllers were being swapped on the PC in those seconds; that is very likely the cause. |
 | `test_flash_tool` fresh, openxenium-legacy | 2026-12-24, once | 1 | One A press had no effect. No controller was connected near it. Not known. state.json now records each press's time. |
+| `test_bank_sizes` copy_place, xemu | 2026-12-25, once, in the full tier alone | 1 | Not proven. The first START had no effect: the tools menu did not open in 15 s, with the manager running and its list on the screen, so nothing was copied. No controller was connected. The case passed on the other two boards in the same tier and then 10 of 10 times alone. The `tool:` step did not record its presses, so whether START was sent late cannot be told; it records them now. |
 
 **The deadlock (found 2026-12-24).** The harness reads the screen with QMP's `pmemsave`, which holds xemu's global lock and waits for the GPU
 thread to copy the picture back. If that thread is still working through its queue and wants the same lock (`pgraph.c`,

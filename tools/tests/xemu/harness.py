@@ -774,6 +774,11 @@ def grab_window(pid, path):
 def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
     serial_path = os.path.join(out, "serial.log")
     cursor = 0  # serial.log is searched from here: after the text the last until: step found
+
+    def press(button):
+        state.setdefault("presses", []).append([button, round(time.time() - t0, 2)])  # since xemu started
+        pad.press(button)
+
     for step in steps:
         kind, _, arg = step.partition(":")
         if p.poll() is not None:
@@ -804,10 +809,9 @@ def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
         elif kind == "press":
             button, _, count = arg.partition(":")
             for _ in range(int(count or 1)):
-                state.setdefault("presses", []).append([button.upper(), round(time.time() - t0, 2)])  # since xemu started
-                pad.press(button.upper())
+                press(button.upper())
         elif kind == "tool":  # START, then the entry by its name: the menu's entries depend on the row
-            pad.press("START")
+            press("START")
             deadline = time.time() + 15
             while True:
                 log = open(serial_path, "rb").read().decode("latin-1")
@@ -823,9 +827,9 @@ def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
                 raise StepTimeout(f"tool:{arg}: not in the menu ({m.group(1)})")
             time.sleep(0.3)
             for _ in range(entries.index(arg)):
-                pad.press("DOWN")
+                press("DOWN")
             shot(q, out, "tools", fatal_at, bugcheck_at)
-            pad.press("A")
+            press("A")
         elif kind == "mem":
             name, address, size = arg.split(":")
             dump = os.path.join(out, f"{name}.bin")
