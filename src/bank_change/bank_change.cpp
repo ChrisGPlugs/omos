@@ -5,6 +5,8 @@
 
 #include "bank_change.hpp"
 
+#include <algorithm>
+
 namespace omos::bank_change {
 
 namespace {
@@ -13,16 +15,31 @@ constexpr uint32_t CHUNK = 0x4000;  // program and compare in 16 KiB pieces, rep
 
 }  // namespace
 
+bool Mark(settings::Settings *settings, const std::vector<uint8_t> &slots)
+{
+    bool autoBoot = false;
+    for (uint8_t slot : slots) {
+        settings::SetName(settings, slot, "");
+        settings::MarkUnfinished(settings, slot);
+        autoBoot = autoBoot || settings->defaultSlot == slot;
+    }
+    if (autoBoot)
+        settings->defaultSlot = 0;
+    return autoBoot;
+}
+
 chip::Result Begin(chip::Chip &chip, settings::Settings *current, uint8_t slot, Consent consent, Begun *begun)
 {
+    return Begin(chip, current, std::vector<uint8_t>{slot}, consent, begun);
+}
+
+chip::Result Begin(chip::Chip &chip, settings::Settings *current, const std::vector<uint8_t> &slots, Consent consent, Begun *begun)
+{
     *begun = Begun{};
-    begun->autoBoot = current->defaultSlot == slot;
     settings::Settings marked = *current;
-    settings::SetName(&marked, slot, "");
-    settings::MarkUnfinished(&marked, slot);
-    if (begun->autoBoot)
-        marked.defaultSlot = 0;
+    begun->autoBoot = Mark(&marked, slots);
     chip::Result saved = settings::Save(chip, marked, &begun->written, consent == Consent::REPLACE);
+    begun->save = saved;
     settings::Loaded stored{};
     if (chip::Result r = settings::Load(chip, &stored); r != chip::Result::OK)
         return saved != chip::Result::OK ? saved : r;
@@ -34,7 +51,8 @@ chip::Result Begin(chip::Chip &chip, settings::Settings *current, uint8_t slot, 
     if (saved == chip::Result::FOREIGN_DATA && consent != Consent::WITHOUT_MARK)
         return saved;
     bool mayGoOn = saved == chip::Result::FOREIGN_DATA || saved == chip::Result::BACKUP_CONFLICT || saved == chip::Result::NOT_QUALIFIED;
-    return mayGoOn && stored.settings.defaultSlot != slot ? chip::Result::OK : saved;
+    bool autoBoots = std::find(slots.begin(), slots.end(), stored.settings.defaultSlot) != slots.end();
+    return mayGoOn && !autoBoots ? chip::Result::OK : saved;
 }
 
 chip::Result WriteImage(chip::Chip &chip, uint8_t slot, const std::vector<uint8_t> &image, const Progress &progress)

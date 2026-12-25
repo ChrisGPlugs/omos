@@ -3,7 +3,7 @@
 //
 // The host tests' runner (test.hpp): runs every TEST the other files register, or those whose names contain one of the
 // arguments, and prints RESULT: PASSED or FAILED. --sampled runs the power-cut tests at a sample of their cut points (the
-// fast tier); --share=K/N runs every Nth test, from the Kth (run_shares.py runs the shares side by side); --list prints the tests' names. --decode and --regions serve the Python cross-checks.
+// fast tier); --share=K/N runs every Nth test, from the Kth (run_shares.py runs a process a test, side by side); --list prints the tests' names. --decode and --regions serve the Python cross-checks.
 //   omos_host_tests [--sampled] [--share=K/N] [NAME ...]    omos_host_tests --list
 //   omos_host_tests --decode FILE             omos_host_tests --regions
 

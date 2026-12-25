@@ -29,6 +29,7 @@ struct Begun {
     bool marked = false;    // the mark is in the flash
     bool autoBoot = false;  // the bank was the auto-boot bank: RecordWritten puts that back
     uint32_t written = 0;   // the settings slot the save went to
+    chip::Result save = chip::Result::OK;  // what the save said (why there is no mark, when marked is false)
 };
 
 // Step 1. OK: the caller may change the bank (*current is then what the flash holds, when marked). Settings that cannot be
@@ -36,6 +37,11 @@ struct Begun {
 // because this build saves none do not stop a change (marked false), unless the stored settings auto-boot this bank: then
 // their result is returned. Any other failure is returned: the bank must not be touched.
 [[nodiscard]] chip::Result Begin(chip::Chip &chip, settings::Settings *current, uint8_t slot, Consent consent, Begun *begun);
+
+// The same for a change of several banks at once (src/bankplan): one save marks them all. autoBoot: one of them was the auto-boot bank.
+[[nodiscard]] chip::Result Begin(chip::Chip &chip, settings::Settings *current, const std::vector<uint8_t> &slots, Consent consent, Begun *begun);
+// Marks slots in *settings only: their names cleared, the unfinished mark, auto-boot off when it pointed at one (true then).
+bool Mark(settings::Settings *settings, const std::vector<uint8_t> &slots);
 
 // Called as bytes are done, with the step's name.
 using Progress = std::function<void(const char *step, uint32_t done, uint32_t total)>;

@@ -90,9 +90,22 @@ public:
     uint8_t Read(uint32_t offset) override
     {
         nibble = offset & 0x0F;
+        if (mode == Mode::READ && !trace && bank != 0)
+            return flash.data()[ChipAddress(offset)];
         uint8_t value = ReadFlash(offset);
         Log('R', offset, value, true);
         return value;
+    }
+
+    // The same bytes and state as Read one by one; quick while the flash gives its data and nothing is traced.
+    void ReadBlock(uint32_t offset, uint8_t *out, uint32_t length) override
+    {
+        if (trace || Released() || mode != Mode::READ || length == 0 || offset % window.size + length > window.size) {
+            Bus::ReadBlock(offset, out, length);
+            return;
+        }
+        std::memcpy(out, flash.data() + ChipAddress(offset), length);
+        nibble = (offset + length - 1) & 0x0F;
     }
 
     void Write(uint32_t offset, uint8_t value) override
@@ -186,7 +199,7 @@ public:
     {
         bank = b;
         if (xenium::FindSlot(b) != nullptr)
-            window = b;  // 11-15: the window keeps the last valid bank (OpenXenium's VHDL)
+            window = *xenium::FindSlot(b);  // 11-15: the window keeps the last valid bank (OpenXenium's VHDL)
     }
 
     int CountEvents(char kind) const
@@ -228,8 +241,7 @@ private:
 
     uint32_t ChipAddress(uint32_t offset) const
     {
-        const xenium::Slot *slot = xenium::FindSlot(window);
-        return slot->offset + offset % slot->size;
+        return window.offset + (offset & (window.size - 1));  // the banks' sizes are powers of two
     }
 
     uint8_t ReadFlash(uint32_t offset)
@@ -350,7 +362,7 @@ private:
     bool tearing = false;  // the write being applied is the one the power cut tore
     uint8_t expected = 0xFF, toggle = 0;  // FAILED/BUSY status: the data being written, DQ6's last state
     uint32_t clock = 0;
-    uint8_t window = 1;
+    xenium::Slot window = *xenium::FindSlot(1);
     unsigned unstableCount = 0;
 };
 

@@ -20,7 +20,7 @@ ifneq ($(SOURCE_DATE_EPOCH),)
 export SOURCE_DATE_EPOCH
 endif
 OMOS_PORTABLE_SOURCES := $(OMOS_SRC)/chip/chip.cpp $(OMOS_SRC)/chip/detect.cpp $(OMOS_SRC)/xenium/xenium.cpp $(OMOS_SRC)/aladdin/aladdin.cpp \
-                         $(OMOS_SRC)/settings/settings.cpp $(OMOS_SRC)/bank_change/bank_change.cpp
+                         $(OMOS_SRC)/settings/settings.cpp $(OMOS_SRC)/bank_change/bank_change.cpp $(OMOS_SRC)/bankplan/bankplan.cpp
 OMOS_CONSOLE_SOURCES := $(OMOS_PORTABLE_SOURCES) $(OMOS_SRC)/console/console.cpp $(OMOS_SRC)/files/files.cpp
 # The install (the flash tool and the host tests) and the settings reset, all the manager uses of it: the manager never installs OMOS.
 OMOS_INSTALL_SOURCES := $(OMOS_SRC)/install/install.cpp

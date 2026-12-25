@@ -13,8 +13,8 @@ LLVM_CXX := $(firstword $(wildcard /usr/lib/llvm-21/bin/clang++) $(CXX))
 BUILD    ?= ../../build/host_tests
 OMOS_SRC := ../../src
 include ../../src/omos.mk
-SOURCES  := test_main.cpp test_xenium.cpp test_aladdin.cpp test_install.cpp test_settings.cpp test_bank_change.cpp test_records.cpp test_settings_backup.cpp test_eeprom.cpp test_eeprom_service.cpp test_hdd.cpp test_report.cpp $(OMOS_PORTABLE_SOURCES) $(OMOS_INSTALL_SOURCES) $(OMOS_LIBRARY_SOURCES)
-CXXFLAGS := -std=c++23 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined
+SOURCES  := test_main.cpp test_xenium.cpp test_aladdin.cpp test_install.cpp test_settings.cpp test_bank_change.cpp test_records.cpp test_bankplan.cpp test_settings_backup.cpp test_eeprom.cpp test_eeprom_service.cpp test_hdd.cpp test_report.cpp $(OMOS_PORTABLE_SOURCES) $(OMOS_INSTALL_SOURCES) $(OMOS_LIBRARY_SOURCES)
+CXXFLAGS := -std=c++23 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined
 MAKEFLAGS += -j$(shell nproc)
 HEADERS  := $(wildcard *.hpp) $(OMOS_HEADERS)
 # One object per source, named after its path so src/x/y.cpp and test_y.cpp cannot collide.

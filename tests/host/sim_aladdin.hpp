@@ -52,6 +52,16 @@ public:
         return flash[address];
     }
 
+    // The same bytes as Read one by one, quick while the flash gives its data.
+    void ReadBlock(uint32_t offset, uint8_t *out, uint32_t length) override
+    {
+        if (idMode || length == 0 || Address(offset + length - 1) != Address(offset) + length - 1) {
+            Bus::ReadBlock(offset, out, length);
+            return;
+        }
+        std::copy_n(flash.begin() + Address(offset), length, out);
+    }
+
     void Write(uint32_t offset, uint8_t value) override
     {
         flashWrites++;
