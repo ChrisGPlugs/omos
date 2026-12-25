@@ -165,7 +165,7 @@ void CutEverywhere(bool erase)
 
 // A copy a newer OMOS wrote, whole: version 2 of the envelope, or of the record.
 template <typename Sim, typename Driver>
-void PlaceNewer(Sim &sim, int which, bool newEnvelope, bool damaged = false, uint8_t layout = 0, uint8_t unfinished = 0)
+void PlaceNewer(Sim &sim, int which, bool newEnvelope, bool damaged = false, uint8_t layout = 0, uint8_t unfinished = 0, uint8_t backupSeed = 0, uint32_t generation = 50)
 {
     Driver d(sim);
     uint32_t at = d.SettingsSlots()[static_cast<size_t>(which)];
@@ -176,7 +176,9 @@ void PlaceNewer(Sim &sim, int which, bool newEnvelope, bool damaged = false, uin
     std::vector<uint8_t> slot(d.SettingsSlotSize(), 0xFF);
     uint8_t *record = slot.data();
     if (d.SettingsEnvelope()) {
-        settings::EncodeEnvelope(s, 50, slot.data());
+        settings::Backup backup{};
+        backup.fill(backupSeed);
+        settings::EncodeEnvelope(s, generation, slot.data(), true, backupSeed != 0 ? &backup : nullptr);
         record = slot.data() + settings::ENVELOPE_PAYLOAD;
     } else {
         settings::Encode(s, slot.data());
@@ -279,9 +281,9 @@ TEST(NewerSettingsGiveTheirLayoutAndMarks)
 }
 
 // The reset of a newer OMOS's settings, the power cut at the flash write cycles, lost and torn: the newer settings are there, or settings that
-// name no auto-boot bank and hold no backup. The older copy beside them, out of date, never takes over.
+// name no auto-boot bank and hold the newer copy's backup when it can be read, else none. The older copy beside them, out of date, never takes over.
 template <typename Sim, typename Driver>
-void NewerResetWithPowerCuts(int which, bool newEnvelope)
+void NewerResetWithPowerCuts(int which, bool newEnvelope, uint8_t backupSeed = 0)
 {
     Sim base;
     Prepare<Sim, Driver>(base, Image(0x40000, 0x10));
@@ -296,7 +298,7 @@ void NewerResetWithPowerCuts(int which, bool newEnvelope)
             CHECK(settings::Load(d, &l) == Result::OK && settings::Save(d, l.settings) == Result::OK);  // in both copies
         }
     }
-    PlaceNewer<Sim, Driver>(base, which, newEnvelope);
+    PlaceNewer<Sim, Driver>(base, which, newEnvelope, false, 0, 0, backupSeed);
     auto reset = [](Sim &sim) {
         Driver d(sim);
         test::AllowSettings(d);
@@ -321,7 +323,10 @@ void NewerResetWithPowerCuts(int which, bool newEnvelope)
             sim.PowerCycle();
             Driver d(sim);
             settings::Loaded l{};
-            CHECK(settings::Load(d, &l) == Result::OK && (l.Newer() || (l.settings.defaultSlot == 0 && !l.backup && !l.backupConflict)));
+            CHECK(settings::Load(d, &l) == Result::OK && (l.Newer() || (l.settings.defaultSlot == 0 && l.backup == (backupSeed != 0) && !l.backupConflict)));
+            // A newer copy's readable backup is there at every point; the older copy's (0x5A) never comes back.
+            if (backupSeed != 0)
+                CHECK((l.Newer() ? l.newerBackup == settings::NewerBackup::READABLE && l.newerBackupImage[7] == backupSeed : l.backupImage[7] == backupSeed));
             CHECK(cut <= total || !l.Newer());
             newer += l.Newer();
             defaults += !l.Newer();
@@ -336,7 +341,33 @@ TEST(NewerSettingsResetSurvivesAPowerCut)
     for (int which : {0, 1}) {
         NewerResetWithPowerCuts<test::SimXenium, xenium::Driver>(which, true);
         NewerResetWithPowerCuts<test::SimXenium, xenium::Driver>(which, false);
+        NewerResetWithPowerCuts<test::SimXenium, xenium::Driver>(which, false, 0x33);
         NewerResetWithPowerCuts<test::SimAladdin, aladdin::Driver>(which, false);
+    }
+}
+
+// Newer copies in both slots: the newest one's fields and backup count, and a reset keeps that backup. A backup that cannot be read is UNKNOWN.
+TEST(TheNewestNewerCopyCounts)
+{
+    using settings::NewerBackup;
+    for (int newest : {0, 1}) {
+        test::SimXenium sim;
+        PlaceNewer<test::SimXenium, xenium::Driver>(sim, newest, false, false, 2, 0, 0x33, 60);
+        PlaceNewer<test::SimXenium, xenium::Driver>(sim, 1 - newest, false, false, 1, 0, 0x44, 59);
+        xenium::Driver d(sim);
+        test::AllowSettings(d);
+        settings::Loaded l{};
+        CHECK(settings::Load(d, &l) == Result::OK && l.newerA == 2 && l.newerB == 2 && l.newestIsA == (newest == 0));
+        CHECK(l.newerLayout == 2 && l.newerBackup == NewerBackup::READABLE && l.newerBackupImage[0] == 0x33);
+        CHECK(install::ResetSettings(d, [](const std::string &) {}, false, true) == Result::OK);
+        CHECK(settings::Load(d, &l) == Result::OK && !l.Newer() && l.backup && l.backupImage[0] == 0x33 && !l.backupResidual);
+        PlaceNewer<test::SimXenium, xenium::Driver>(sim, newest, true, false, 0, 0, 0x33, 70);
+        CHECK(settings::Load(d, &l) == Result::OK && l.newerBackup == NewerBackup::UNKNOWN);
+        PlaceNewer<test::SimXenium, xenium::Driver>(sim, newest, false, false, 0, 0, 0x33, 70);
+        sim.flash[d.SettingsSlots()[static_cast<size_t>(newest)] + settings::ENVELOPE_EEPROM] ^= 1;
+        CHECK(settings::Load(d, &l) == Result::OK && l.newerBackup == NewerBackup::UNKNOWN);
+        PlaceNewer<test::SimXenium, xenium::Driver>(sim, newest, false, false, 0, 0, 0, 70);
+        CHECK(settings::Load(d, &l) == Result::OK && l.newerBackup == NewerBackup::NONE);
     }
 }
 

@@ -15,9 +15,12 @@ through the SMC and gives each run its own copy of the start image. The old setu
 | Tier | Command | When | Time | What runs |
 |---|---|---|---|---|
 | fast | `make test-fast` | every commit | under 1 min | the host tests with the power cuts sampled, the memory-unit test, the three host checks |
-| standard | `make test-standard` | every merge to `dev` | about 50 min | the host tests with every power cut, then each xemu suite once on its standard profiles |
-| full | `make test-full` | before each release | about 1 h 50 min | the host tests, every xemu case on every profile it applies to, every power-cut point, 10 cold boots, the harness checks, the boot time, two clean builds compared byte for byte |
+| standard | `make test-standard` | before a merge to `dev` | about 1 h | the host tests with every power cut, then each xemu suite once on its standard profiles |
+| full | `make test-full` | before each release, with nothing else running | about 2 h 30 min | the host tests, every xemu case on every profile it applies to, every power-cut point, 10 cold boots, the harness checks, the boot time, two clean builds compared byte for byte |
 | hardware | `make test-hardware` (prints the checklist) | before each release, and on a new board or kernel | by hand | [the checklist below](#hardware-checklist), on each chip |
+
+**The rule** (decision 67): fast on every commit, standard before a merge, full **alone** before a release. Do not run the tiers back to back: the
+full tier runs every case of the standard tier on at least the same profiles, so a release candidate goes from the fast tier straight to the full one.
 
 Each tier writes `out/tests/<tier>_<time>/`: one folder and log per suite and `summary.txt` (each suite's result and time, then
 `RESULT: PASSED` or `FAILED`). `tools/tests/run_tier.py <tier> --only boot,manager` runs some suites of a tier; `--no-build` uses
@@ -67,7 +70,7 @@ flash reads), and `aladdin1mb` is the modchip-aladdin device. `harness.profile_e
 |---|---|---|
 | test_boot | the boot cases on the boards they apply to (256 KiB banks on the three Xenium profiles, the user bank on the Aladdin; TSOP, restart and auto-boot on all four); error screens on xemu and aladdin1mb; the disk cases on xemu; 3 cold boots on xemu and openxenium-legacy | every case on every profile it applies to; 10 cold boots on each Xenium profile. The 512 KiB and 1 MiB layout cases and disk_control stay on xemu |
 | test_manager | xemu and aladdin1mb (the Aladdin-only cases on the Aladdin); erase_refused on genuine-ice | list, erase and guard on all four; copy_verify on each Xenium profile |
-| test_settings | genuine-ice (settings, save_refused, foreign, foreign_change, newer_keep, newer_reset, upgrade_010), openxenium-legacy (rename_default, bad_settings, newer_damaged), aladdin1mb (settings_reset, bad_settings, newer_keep, newer_reset, upgrade_010) | the Xenium manager cases on each Xenium profile, bad_settings, newer_keep, newer_reset and upgrade_010 on all four |
+| test_settings | genuine-ice (settings, save_refused, foreign, foreign_change, newer_keep, newer_reset, newer_backup, upgrade_010), openxenium-legacy (rename_default, bad_settings, newer_damaged), aladdin1mb (settings_reset, bad_settings, newer_keep, newer_reset, upgrade_010) | the Xenium manager cases and newer_backup on each Xenium profile, bad_settings, newer_keep, newer_reset and upgrade_010 on all four |
 | test_media | xemu (write_hdd, write_mu), aladdin1mb (all five) | write_hdd and write_mu on all four; the memory-unit layout cases on xemu and aladdin1mb |
 | test_power_cut | genuine-ice, 4 cut points a scenario | genuine-ice every point (23 a scenario); openxenium-legacy 4 a scenario |
 | test_bank_power_cut | write_auto on all four, copy_auto on genuine-ice; 2 cut points a case | write_auto on all four, copy_auto on the three Xenium profiles; 4 cut points a case |
@@ -175,6 +178,7 @@ bug gets a regression test in the lowest tier that can reproduce it, marked PROT
 | Power cut during a settings save | decision 42 | host EnvelopeSaveSurvivesAPowerCutAtEveryWrite and the three Backup…SurvivesAPowerCutAtEveryWrite tests; `test_power_cut` to_a, to_b | fast (sampled), standard |
 | A half-written auto-boot bank booted by itself after a power cut (0.1.0, found by review, reproduced in xemu) | decision 62, fixed in 0.1.1 | host BankWriteSurvivesAPowerCutAtEveryWriteXenium / Aladdin, BankEraseSurvivesAPowerCutAtEveryWriteXenium / Aladdin; `test_bank_power_cut` write_auto, copy_auto | fast (sampled), standard |
 | Settings from a newer OMOS were overwritten (0.1.0, found by review) | decision 63, fixed in 0.1.1 | host NewerSettingsAreNeverOverwritten, NewerSettingsResetSurvivesAPowerCut; `test_settings` newer_keep, newer_reset | fast, standard |
+| A reset must keep a readable EEPROM backup | decisions 48 and 63 | host NewerSettingsResetSurvivesAPowerCut; `test_settings` newer_backup | fast, standard |
 | An upgrade must keep 0.1.0's banks, names and auto-boot | decision 63 | host SettingsOf010KeepEveryBank; `test_settings` upgrade_010 (0.1.0's bytes, tests/host/settings_010.hpp) | fast, standard |
 | HDD lock must survive a power cycle | L7, L14, L28 | host hdd_operation_b_and_power_cycle, hdd_pending_check; `test_hdd_security` lock_unlock; hardware checklist 8 | fast, standard, hardware |
 | HDD serial with leading spaces; word 128's extra bits | L13 | host hdd_parse_identify, hdd_password, hdd_pending_check | fast |

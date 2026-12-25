@@ -285,6 +285,19 @@ void ReadNewerFields(const uint8_t *record, uint32_t size, const chip::Chip &chi
     }
 }
 
+// The backup of a newer copy in slot: readable while the envelope around the newer record is this version's.
+NewerBackup ReadNewerBackup(const uint8_t *slot, Backup *backup)
+{
+    if (Get16(slot + 0x04) != ENVELOPE_VERSION)
+        return NewerBackup::UNKNOWN;
+    if ((Get16(slot + 0x0E) & FLAG_EEPROM) == 0)
+        return NewerBackup::NONE;
+    if (Get32(slot + 0x14) != Crc32(slot + ENVELOPE_EEPROM, ENVELOPE_EEPROM_SIZE))
+        return NewerBackup::UNKNOWN;
+    std::memcpy(backup->data(), slot + ENVELOPE_EEPROM, ENVELOPE_EEPROM_SIZE);
+    return NewerBackup::READABLE;
+}
+
 // The version of the record at record (available bytes long) when a newer OMOS wrote it whole, else 0. A torn or damaged one
 // is not newer: its CRC is wrong.
 uint16_t NewerRecord(const uint8_t *record, uint32_t available)
@@ -335,10 +348,27 @@ chip::Result Load(chip::Chip &chip, Loaded *loaded)
     loaded->newerWriter.fill(0);
     loaded->newerLayoutKnown = false;
     loaded->newerLayout = loaded->newerUnfinished = 0;
-    if (chip::Result r = NewerVersion(chip, chip.SettingsSlots()[0], a, &loaded->newerA, loaded); r != chip::Result::OK)
-        return r;
-    if (chip::Result r = NewerVersion(chip, chip.SettingsSlots()[1], b, &loaded->newerB, loaded); r != chip::Result::OK)
-        return r;
+    loaded->newerBackup = NewerBackup::NONE;
+    loaded->newerBackupImage.fill(0xFF);
+    // The newest one's fields are read last and stay (the generation is at 8 in an envelope, and in a record on its own).
+    loaded->newestIsA = false;
+    for (bool toB : {false, true}) {
+        if (chip::Result r = NewerVersion(chip, chip.SettingsSlots()[toB], toB ? b : a, toB ? &loaded->newerB : &loaded->newerA, loaded);
+            r != chip::Result::OK)
+            return r;
+    }
+    if (loaded->Newer()) {
+        loaded->newestIsA = loaded->newerA != 0 && (loaded->newerB == 0 || IsNewer(Get32(a.data() + 8), Get32(b.data() + 8)));
+        if (loaded->newestIsA && loaded->newerB != 0) {
+            loaded->newerWriter.fill(0);
+            loaded->newerLayoutKnown = false;
+            loaded->newerLayout = loaded->newerUnfinished = 0;
+            if (chip::Result r = NewerVersion(chip, chip.SettingsSlots()[0], a, &loaded->newerA, loaded); r != chip::Result::OK)
+                return r;
+        }
+        if (chip.SettingsEnvelope())
+            loaded->newerBackup = ReadNewerBackup(loaded->newestIsA ? a.data() : b.data(), &loaded->newerBackupImage);
+    }
     Settings sa{}, sb{};
     uint16_t flagsA = 0, flagsB = 0;
     Backup backupA{}, backupB{};
@@ -415,9 +445,9 @@ chip::Result SaveCopy(chip::Chip &chip, const Loaded &now, const Settings &setti
                       BackupPlan plan, const Backup *image)
 {
     // The slot that does not hold the newest good copy (A when neither is good). In a reset of a newer OMOS's settings, the slot without
-    // them: they stay in charge until the new copy is whole, never an out-of-date older one.
+    // them (without the newest): they stay in charge until the new copy is whole, never an out-of-date older one.
     std::array<uint32_t, 2> slots = chip.SettingsSlots();
-    bool toB = now.Newer() ? now.newerA != 0 && now.newerB == 0 : now.source == Source::COPY_A;
+    bool toB = now.Newer() ? now.newestIsA : now.source == Source::COPY_A;
     uint32_t target = toB ? slots[1] : slots[0];
     if ((toB ? now.foreignB : now.foreignA) && !replaceForeign)
         return chip::Result::FOREIGN_DATA;
@@ -478,8 +508,9 @@ chip::Result Save(chip::Chip &chip, const Settings &settings, uint32_t *written,
         return chip::Result::NEWER_SETTINGS;
     if (now.backupConflict)  // which backup to carry forward is the owner's to settle, by a removal
         return chip::Result::BACKUP_CONFLICT;
-    // A backup in an older copy beside a newer OMOS's settings may be one that OMOS removed: it does not come back.
-    return SaveCopy(chip, now, settings, written, replaceForeign, now.Newer() ? BackupPlan::CLEAR : BackupPlan::KEEP, nullptr);
+    // A newer OMOS's backup is kept when it can be read. One in an older copy beside it may be one that OMOS removed: it does not come back.
+    BackupPlan plan = !now.Newer() ? BackupPlan::KEEP : now.newerBackup == NewerBackup::READABLE ? BackupPlan::SET : BackupPlan::CLEAR;
+    return SaveCopy(chip, now, settings, written, replaceForeign, plan, &now.newerBackupImage);
 }
 
 chip::Result StoreBackup(chip::Chip &chip, const Backup &image, bool replace, bool *unchanged, uint32_t *written)

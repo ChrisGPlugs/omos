@@ -90,6 +90,12 @@ enum class Source : uint8_t {
     COPY_B,
     DEFAULTS,  // neither copy is good
 };
+// The EEPROM backup in a newer OMOS's copy.
+enum class NewerBackup : uint8_t {
+    NONE,      // its envelope is this version's and holds none
+    READABLE,  // this version's envelope with a backup whose CRC matched: a reset keeps it (decision 48)
+    UNKNOWN,   // the envelope cannot be read, or the backup is damaged: a reset loses it
+};
 struct Loaded {
     Settings settings;
     Source source;
@@ -107,6 +113,9 @@ struct Loaded {
     std::array<char, WRITER_LENGTH + 1> newerWriter{};
     bool newerLayoutKnown = false;
     uint8_t newerLayout = 0, newerUnfinished = 0;
+    NewerBackup newerBackup = NewerBackup::NONE;
+    Backup newerBackupImage{};    // when READABLE; never shown or logged
+    bool newestIsA = false;       // the newer copy to go by is slot A's (both slots may hold one)
     [[nodiscard]] bool Newer() const { return newerA != 0 || newerB != 0; }
     // The EEPROM backup (envelope chips only).
     bool backup = false;          // the copy taken holds one (its CRC matched); backupImage has its bytes
@@ -127,7 +136,7 @@ struct Loaded {
 // copy byte for byte; with conflicting backups (Loaded::backupConflict) nothing is written (BACKUP_CONFLICT): only
 // RemoveBackup may end that. With a newer OMOS's copy in either slot nothing is written (NEWER_SETTINGS), here and in
 // StoreBackup and RemoveBackup, unless replaceNewer: the owner agreed to reset the settings. Then the
-// copy goes into a slot without a newer copy (A when both have one) and carries no backup; install::ResetSettings erases the other slot.
+// copy goes into the slot without the newest newer copy, with that copy's backup when it can be read; install::ResetSettings erases the other slot.
 [[nodiscard]] chip::Result Save(chip::Chip &chip, const Settings &settings, uint32_t *written = nullptr, bool replaceForeign = false,
                                 bool replaceNewer = false);
 

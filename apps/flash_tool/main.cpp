@@ -293,8 +293,8 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
             static_cast<unsigned>(loaded.manifest.settingsFormat));
         screen.Print("WARNING: THIS OMOS READS SETTINGS FORMAT %u; THE CHIP HOLDS FORMAT %u.", static_cast<unsigned>(loaded.manifest.settingsFormat),
                      static_cast<unsigned>(storedSettings));
+        settings::Loaded newer{};
         if (storedSettings > settings::VERSION) {
-            settings::Loaded newer{};
             static_cast<void>(settings::Load(chip, &newer));
             screen.Print("%s%s WROTE THEM.", newer.newerWriter[0] ? "OMOS " : "A NEWER OMOS", newer.newerWriter.data());
             screen.Print("KEPT: BANKS STILL BOOT, BUT THIS OMOS CANNOT CHANGE SETTINGS OR BANKS, AND AUTO-BOOT IS OFF.");
@@ -302,8 +302,10 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
             screen.Print("KEPT, THEY MAY NOT BE READ. RESET, OMOS STARTS FROM ITS DEFAULTS.");
         }
         screen.Print("A RESET LOSES THE BANK NAMES, AUTO-BOOT AND EVERY OTHER SETTING. NO BANK IS ERASED.");
-        if (chip.SettingsEnvelope() && storedSettings > settings::VERSION)
-            screen.Print("IT ALSO LOSES AN EEPROM BACKUP STORED IN THEM: SAVE THE EEPROM TO THE HARD DISK FIRST (OMOS, EEPROM TAB).");
+        if (newer.newerBackup == settings::NewerBackup::UNKNOWN)
+            screen.Print("AN EEPROM BACKUP IN THEM CANNOT BE READ BY THIS OMOS AND IS LOST: SAVE THE EEPROM TO THE HARD DISK FIRST (OMOS, EEPROM TAB).");
+        else if (newer.newerBackup == settings::NewerBackup::READABLE)
+            screen.Print("THE EEPROM BACKUP STORED IN THEM IS KEPT.");
         if (Confirm(screen, "RESET THE SETTINGS?", "NO, KEEP THE SETTINGS", "YES, RESET THEM")) {
             resetSettings = Confirm(screen, "SURE? NAMES, AUTO-BOOT AND ALL SETTINGS ARE LOST.", "NO, KEEP THEM", "YES, ERASE THE SETTINGS");
         }
@@ -335,7 +337,7 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
     bool removeBackup = false;
     if (chip.SettingsEnvelope() && !replaceForeign) {
         settings::Loaded stored{};
-        if (settings::Load(chip, &stored) == chip::Result::OK) {
+        if (settings::Load(chip, &stored) == chip::Result::OK && !stored.Newer()) {  // a newer OMOS's: its backup is not this one's to remove
             bool writable = chip.SettingsWritable();
             std::vector<std::string> answers = {"NO, CANCEL"};
             std::string title;

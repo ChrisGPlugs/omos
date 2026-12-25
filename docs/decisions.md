@@ -595,13 +595,15 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     day). A whole copy with a higher format version stops every settings save (`NEWER_SETTINGS`), every bank change and auto-boot.
     - **The message, at every start:** the settings were saved by a newer OMOS, with its version when the record says it, else the format
       number. KEEP THEM is selected first. RESET THE SETTINGS asks again, with NO first, and lists what is lost.
+    - **A stored EEPROM backup is kept through the reset whenever OMOS can read it** (owner, 2026-12-25; decision 48 stands). Only a newer
+      envelope, which this OMOS cannot parse, or a damaged backup is lost, and only then the warning says so.
     - **Keep** writes nothing. Banks still boot; rename, auto-boot, write, copy and erase each say that nothing was changed, and the EEPROM tab
       offers only the copy to the hard disk.
-    - **Reset** gives the defaults and erases no bank. It is safe against a power cut and carries no EEPROM backup over
+    - **Reset** gives the defaults and erases no bank. It is safe against a power cut
       (`docs/settings_format.md`). The flash tool's reset does the same.
     - **0.1.0's settings are not newer:** the format has not changed, so an upgrade keeps every bank, name and auto-boot without a question.
     - `docs/settings_format.md` says what every later format must keep for this to work. 0.1.0 does not have this rule.
-    - **Not yet:** the warning suggests saving the EEPROM to the hard disk only; OMOS cannot save it to a memory unit yet.
+    - **Not yet:** the warning suggests saving the EEPROM to the hard disk only (decision 66).
 
 64. **OMOS's xemu suites require ChrisGPlugs/xemu, branch `omos/resemu`, at 518cc2dbe7 or later** (owner, 2026-12-24; moves decision 61's
     tip on from acffadaf0a).
@@ -615,5 +617,14 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     - **A reset erases no bank.** Space without a record counts as free. A plan that uses such space while it still holds data says so in its one
       confirmation: "this space holds data OMOS has no record of; it will be erased".
     - **Unrecorded data is never moved, but may be erased as part of a confirmed plan.** This narrows the earlier rule on unknown images.
-    - **The reset warning lists** the names, auto-boot and other settings, the banks that leave the list, and a stored EEPROM backup.
+    - **The reset warning lists** the names, auto-boot and other settings, and the banks that leave the list. A stored EEPROM backup is kept, and
+      is listed as lost only when it cannot be read (decisions 48 and 63).
+    - **Settings missing or damaged are not a reset** (owner, 2026-12-25): the banks are listed as "found, no record". They boot, and their space is
+      used only by a plan whose confirmation names them.
     - **0.1.0's and 0.1.1's settings are records:** every bank their layout shows stays, named or not. An upgrade never looks like a reset.
+
+66. **Backlog: save the EEPROM backup to a memory unit** (owner, 2026-12-25). Today the EEPROM tab saves it to the hard disk only
+    (`E:\OMOS\EEPROM`). A small task of its own, not part of the bank-size milestone. The reset warnings then name the memory unit too.
+
+67. **Which tests run when** (owner, 2026-12-25): the fast tier on every commit, the standard tier before a merge, the full tier alone before a
+    release. The full tier runs every standard case, so the two are not run one after the other for the same candidate (`docs/testing.md`).

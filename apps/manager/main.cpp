@@ -213,8 +213,8 @@ void ShowLoaded(const settings::Loaded &loaded)
     if (!device->SettingsEnvelope()) {
         view.backupLabel.clear();  // the 1 MB Aladdin keeps none (design 7)
     } else if (loaded.Newer()) {
-        view.backupLabel = "BACKUP UNKNOWN";  // whether the newer settings hold a backup is not known
-        view.backupAlert = true;
+        view.backupAlert = loaded.newerBackup == settings::NewerBackup::UNKNOWN;
+        view.backupLabel = view.backupAlert ? "BACKUP UNKNOWN" : loaded.newerBackup == settings::NewerBackup::READABLE ? "EEPROM BACKED UP" : "NO EEPROM BACKUP";
     } else if (loaded.backupConflict) {
         view.backupLabel = "BACKUPS CONFLICT";
         view.backupAlert = true;
@@ -1019,11 +1019,11 @@ void AskNewerReset()
     newerStep = NewerStep::SURE;
     std::printf("OMOS: settings: reset: asking again\n");
     std::string lost = "this loses the bank names, auto-boot and every other setting.";
-    if (device->SettingsEnvelope())
-        lost += " an eeprom backup stored in them is lost too: first save this console's eeprom to the hard disk (eeprom tab, x)."
-                " no bank is erased, but a 512 kb or 1 mb bank then shows as 256 kb pieces.";
-    else
-        lost += " the bank is not erased.";
+    if (chipSettings.newerBackup == settings::NewerBackup::UNKNOWN)
+        lost += " an eeprom backup in them cannot be read by this omos and is lost: first save this console's eeprom to the hard disk (eeprom tab, x).";
+    else if (chipSettings.newerBackup == settings::NewerBackup::READABLE)
+        lost += " the eeprom backup stored in them is kept.";
+    lost += device->SettingsEnvelope() ? " no bank is erased, but a 512 kb or 1 mb bank then shows as 256 kb pieces." : " the bank is not erased.";
     Choice("Reset the settings?", lost, {"NO, KEEP THEM", "YES, RESET THE SETTINGS"});
 }
 
@@ -1153,6 +1153,10 @@ std::vector<report::Line> BackupLines(const eeprom::Image *now)
     } else if (!device->SettingsEnvelope()) {
         lines.push_back({"STATE", "NOT ON THIS CHIP", report::Tone::DIM});
         lines.push_back({"WHY", "NO ROOM IN ITS SETTINGS", report::Tone::DIM});
+    } else if (chipSettings.Newer()) {
+        bool unknown = chipSettings.newerBackup == settings::NewerBackup::UNKNOWN, stored = chipSettings.newerBackup == settings::NewerBackup::READABLE;
+        lines.push_back({"STATE", unknown ? "NOT KNOWN" : stored ? "STORED" : "NO BACKUP", unknown ? report::Tone::WARN : report::Tone::NORMAL});
+        lines.push_back({"SETTINGS", "FROM A NEWER OMOS", report::Tone::DIM});
     } else if (chipSettings.backupConflict) {
         lines.push_back({"STATE", "TWO CONFLICTING BACKUPS", report::Tone::WARN});
         lines.push_back({"TO END IT", "X: REMOVE BOTH", report::Tone::DIM});

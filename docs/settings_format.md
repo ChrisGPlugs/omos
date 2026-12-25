@@ -131,9 +131,10 @@ Every later format also keeps these places in the record, which stays at 0x40 of
 
 Names, hashes and the auto-boot bank of an older copy beside a newer one are not used.
 
-**The reset of a newer OMOS's settings** writes the defaults to the slot without them (slot A when both hold them) and erases the other slot
-last; the Aladdin erases both sectors, the newer copy last. So a power cut leaves the newer settings or the defaults, never an older copy.
-No EEPROM backup is carried over: one in an older copy may be one the newer OMOS removed.
+**The reset of a newer OMOS's settings** writes the defaults to the slot without the newest of them and erases the other slot last; the Aladdin erases both sectors, the newer copy last. So a power cut leaves the newer settings or the defaults, never an older copy.
+Its EEPROM backup is carried over when OMOS can read it: the envelope is version 1, only the record in it is newer, and the backup's CRC
+matches. With a newer envelope it cannot be read and is lost, which the warning says. A backup in an older copy is not taken: it may be one the
+newer OMOS removed. So a later format should change the record's version and leave the envelope's alone, as long as it can.
 
 ## Reading and writing
 

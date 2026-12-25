@@ -6,7 +6,7 @@
 usage: run_tier.py fast|standard|full [--out DIR] [--only SUITE,...] [--no-build] [--stop]
 
   fast      the host tests with the power cuts sampled, and the host checks (no xemu): every commit, under a minute
-  standard  the host tests with every power cut, then each xemu suite on its standard profiles: every merge to dev, about 46 minutes
+  standard  the host tests with every power cut, then each xemu suite on its standard profiles: before a merge to dev, about an hour
   full      the host tests, then each xemu suite with every case on every profile, the harness checks, the boot time and two clean builds
             compared byte for byte: before each release, about 1 h 50 min
 The standard and full tiers build everything once (harness.py build), then run each suite with --no-build. Output: DIR (default

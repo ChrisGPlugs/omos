@@ -25,6 +25,7 @@ Cases:
                   first answer): no auto-boot, every change refused with a notice, the flash the same byte for byte, and the bank boots
   newer_reset     PROTECTED (decision 63) the same chip: RESET asks again with NO first (nothing written), a restart asks again, YES: the settings
                   are the defaults and every byte outside them is kept
+  newer_backup    PROTECTED (decisions 48 and 63) Xenium: as newer_reset, with an EEPROM backup this OMOS can read: the reset keeps it byte for byte
   upgrade_010     PROTECTED (decision 63) 0.1.0's settings byte for byte: its auto-boot, banks, names, hashes and layout, before and after a save
   foreign_change  genuine-ice: as foreign, then banks are erased: the question comes before the bank is touched; slot 4 with B (no) is erased
                   and nothing saved; slot 3 with A (yes) is marked, erased and saved in slot B
@@ -194,16 +195,17 @@ def flash_case(case):
     return fn
 
 
-def newer_copy(flash):
-    """A whole settings copy in slot B as OMOS "0.3.0" might write it, auto-boot on: envelope version 2 (Xenium, layout 2) or record version 2."""
+def newer_copy(flash, eeprom=None):
+    """A whole settings copy in slot B as OMOS "0.3.0" might write it, auto-boot on: envelope version 2 (Xenium, layout 2) or record version 2.
+    eeprom: record version 2 in a version 1 envelope that holds this backup."""
     _, slot, _, envelope = omos_settings.sectors(len(flash))
     record = bytearray(omos_settings.encode(9, 2 if envelope else 0, 3, 1, {3: "NEWER"}))
     record[20:25] = b"0.3.0"
-    if not envelope:
+    if eeprom or not envelope:
         record[4] = 2
     record[12:16] = struct.pack("<I", zlib.crc32(bytes(record[16:])))
-    omos_settings.place(flash, bytes(record), slot)
-    if envelope:
+    omos_settings.place(flash, bytes(record), slot, eeprom=eeprom)
+    if envelope and not eeprom:
         flash[slot + 4] = 2
         struct.pack_into("<I", flash, slot + 0x3C, zlib.crc32(bytes(flash[slot:slot + 0x3C])))
 
@@ -216,7 +218,8 @@ def newer_case(case):
     def fn(ctx, profile, where):
         chip, im = H.chip_of(profile), ctx.images
         banks = {3: im.file(3), 4: im.file(4), 8: im.file(8)} if chip == "xenium" else {3: im.file(3)}
-        start = H.pack_image(where + "_start.bin", chip=chip, banks=banks, patch=newer_copy,
+        eeprom = omos_settings.synthetic_eeprom(1) if case == "newer_backup" else None
+        start = H.pack_image(where + "_start.bin", chip=chip, banks=banks, patch=lambda flash: newer_copy(flash, eeprom),
                              settings={"layout": 2 if chip == "xenium" else 0, "default": 3, "timeout": 1, "names": {3: "Red"}})
         before = open(start, "rb").read()
         if case == "newer_keep":
@@ -255,9 +258,13 @@ def newer_case(case):
         erased = [after[at:at + size] == b"\xFF" * size for at in (a, b)]
         clean = sum(erased) == (1 if chip == "xenium" else 2) and len(good) == (1 if chip == "xenium" else 0)
         defaults = all(c["layout"] == 0 and c["default"] == 0 and not any(c["names"].values()) and not c["hashes"] for c in good)
-        ok = asked == 2 and silent and no_first and outside and clean and defaults
+        # The backup: kept byte for byte when it can be read, else no byte of one in the slots.
+        area = [after[at + 0x3E00:at + 0x3F00] for at in (a, b)] if chip == "xenium" else []
+        backup = sorted(area) == sorted([eeprom or b"\xFF" * 256, b"\xFF" * 256]) if area else True
+        flags = all(bool(c["flags"] & omos_settings.FLAG_EEPROM) == bool(eeprom) for c in good if chip == "xenium")
+        ok = asked == 2 and silent and no_first and outside and clean and defaults and backup and flags
         return ok, (f"asked at both starts {asked == 2}, NO first kept them {no_first}; reset: defaults only {clean and defaults}; every byte outside the "
-                    f"settings kept {outside}")
+                    f"settings kept {outside}; the backup {'kept' if eeprom else 'gone'} as asked {backup and flags}")
     return fn
 
 
@@ -335,6 +342,7 @@ CASES = [
     H.Case("foreign", flash_case("foreign"), standard=GENUINE),
     H.Case("newer_keep", newer_case("newer_keep"), standard=GENUINE + A, full=H.ALL),
     H.Case("newer_reset", newer_case("newer_reset"), standard=GENUINE + A, full=H.ALL),
+    H.Case("newer_backup", newer_case("newer_backup"), standard=GENUINE, full=H.XENIUMS),
     H.Case("upgrade_010", upgrade_010, standard=GENUINE + A, full=H.ALL),
     H.Case("foreign_change", foreign_change, standard=GENUINE),
 ]
