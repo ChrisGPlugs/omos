@@ -422,8 +422,10 @@ void RunJob(bank_change::Consent consent)
         draw(what, done, total);
     });
     device->SetLed(chip::Led::BLUE);
+    const std::string first = plan.moveTo != 0 ? std::to_string(plan.moveTo) : SlotList(plan.changed);
     if (report.step == bankplan::Step::FIRST_SAVE && report.result == chip::Result::FOREIGN_DATA && consent == bank_change::Consent::ASK) {
         BuildRows();
+        std::printf("OMOS: bank %s: before the change: %s, not marked\n", first.c_str(), chip::ResultName(report.result));
         changeWithConsent = RunJob;
         Ask(Pending::REPLACE_FOR_CHANGE, "Replace another firmware's settings?",
             "omos keeps track of a bank being changed in its settings, where another firmware's data is now: omos replaces it and does not import it");
@@ -431,8 +433,8 @@ void RunJob(bank_change::Consent consent)
     }
     if (report.step != bankplan::Step::CHECK) {
         const bank_change::Begun &begun = report.begun;
-        std::string first = plan.moveTo != 0 ? std::to_string(plan.moveTo) : SlotList(plan.changed);
-        std::printf("OMOS: bank %s: before the change: %s, %s%s\n", first.c_str(), chip::ResultName(begun.marked ? chip::Result::OK : report.step == bankplan::Step::FIRST_SAVE ? report.result : begun.save),
+        chip::Result marking = begun.marked || report.step != bankplan::Step::FIRST_SAVE ? chip::Result::OK : report.result;
+        std::printf("OMOS: bank %s: before the change: %s, %s%s\n", first.c_str(), chip::ResultName(marking),
                     begun.marked ? "marked not finished" : "not marked", begun.marked && begun.autoBoot ? ", auto-boot off until it is done" : "");
     }
     if (report.moved)
@@ -453,7 +455,9 @@ void RunJob(bank_change::Consent consent)
                     report.sourceDamaged ? " (the image to move differs from its record)" : "");
     }
     const char *kind = erase ? "erase" : copy ? "copy" : "write";
-    if (change == chip::Result::OK)
+    if (change == chip::Result::OK && consent == bank_change::Consent::WITHOUT_MARK)
+        std::printf("OMOS: settings not saved (%s): another firmware's data is kept\n", kind);
+    else if (change == chip::Result::OK)
         std::printf("OMOS: settings saved (%s): %s, sequence %lu, layout %u, default %u\n", kind, chip::ResultName(report.result),
                     static_cast<unsigned long>(current.sequence), current.layout, current.defaultSlot);
     // What was known of the banks that changed, or that share flash with one that did, is out of date.
