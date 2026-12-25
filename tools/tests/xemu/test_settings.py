@@ -24,7 +24,7 @@ Cases:
   newer_keep      PROTECTED (decision 63) copy A OMOS's (default slot 3), copy B whole but saved by a newer OMOS: a message names it; KEEP (the
                   first answer): no auto-boot, every change refused with a notice, the flash the same byte for byte, and the bank boots
   newer_reset     PROTECTED (decision 63) the same chip: RESET asks again with NO first (nothing written), a restart asks again, YES: the settings
-                  are the defaults and every byte outside them is kept
+                  are the defaults, only TSOP is listed, after a restart too (decision 65), and every byte outside the settings is kept
   newer_backup    PROTECTED (decisions 48 and 63) Xenium: as newer_reset, with an EEPROM backup this OMOS can read: the reset keeps it byte for byte
   upgrade_010     PROTECTED (decision 63) 0.1.0's settings byte for byte: its auto-boot, banks, names, hashes and layout, before and after a save
   foreign_change  genuine-ice: as foreign, then banks are erased: the question comes before the bank is touched; slot 4 with B (no) is erased
@@ -224,19 +224,19 @@ def newer_case(case):
         before = open(start, "rb").read()
         if case == "newer_keep":
             # A on the first answer; then each change is refused with a notice; then the bank boots.
-            erase = ["press:DOWN"] * (2 if chip == "xenium" else 1)
             steps = H.LIST_START + ["press:A", "until:the newer OMOS's settings are kept@10", "wait:0.5", "shot:kept",
                                     "press:Y", "until:AUTO-BOOT refused@10", "wait:0.5", "shot:refused", "press:A", "wait:0.5",
                                     "press:X", "until:RENAME refused@10", "wait:0.5", "press:A", "wait:0.5",
-                                    "press:START", "wait:0.5"] + erase + ["press:A", "until:ERASE THIS BANK refused@10", "wait:0.5", "press:A", "wait:0.5",
-                                    "press:START", "wait:0.5", "press:A", "until:WRITE FROM A FILE refused@10", "wait:0.5", "press:A", "wait:0.5",
+                                    "tool:ERASE THIS BANK", "until:ERASE THIS BANK refused@10", "wait:0.5", "press:A", "wait:0.5",
+                                    "tool:ADD A BIOS", "until:ADD A BIOS refused@10", "wait:0.5", "press:A", "wait:0.5",
                                     "press:A", "until:boot slot 3@15"] + H.BOOTED_STEPS
         else:
             # RESET; the second question's first answer is NO; then again (a restart asks again), and YES.
             ask = ["press:DOWN", "wait:0.5", "press:A", "until:reset: asking again@10", "wait:0.5"]
             steps = H.LIST_START + ask + ["shot:sure", "press:A", "until:the newer OMOS's settings are kept@10", "wait:1",
                                           "reset", "until:asking@120", "until:READY@120", "wait:1.5"] + ask + \
-                ["press:DOWN", "wait:0.5", "press:A", "until:settings reset: OK@60", "wait:1.5", "shot:reset", "press:A", "wait:1", "shot:list_after"]
+                ["press:DOWN", "wait:0.5", "press:A", "until:settings reset: OK@60", "wait:1.5", "shot:reset", "press:A", "wait:1", "shot:list_after",
+                 "reset", "until:READY@120", "wait:1.5", "shot:list_after_reset"]
         run = H.boot(start, where, steps, profile, save_flash=True, kernel_map=H.FLASHBOOT_DIR[chip], window=ctx.window, timeout=300)
         os.remove(start)
         if H.panic(run):
@@ -256,14 +256,17 @@ def newer_case(case):
         copies = [omos_settings.read(after, at) for at in (a, b)]
         good = [c for c in copies if c]
         erased = [after[at:at + size] == b"\xFF" * size for at in (a, b)]
-        clean = sum(erased) == (1 if chip == "xenium" else 2) and len(good) == (1 if chip == "xenium" else 0)
-        defaults = all(c["layout"] == 0 and c["default"] == 0 and not any(c["names"].values()) and not c["hashes"] for c in good)
+        clean = sum(erased) == 1 and len(good) == 1
+        hidden = {slot: omos_settings.NO_RECORD_MARK for slot in ([3, 4, 5, 6] if chip == "xenium" else [3])}
+        defaults = all(c["layout"] == 0 and c["default"] == 0 and not any(c["names"].values()) and c["hashes"] == hidden for c in good)
+        # Only TSOP is listed (decision 65), at once and after a restart: no bank is read again.
+        only_tsop = "OMOS: bank " not in serial[serial.find("settings reset: OK"):] and serial.count("READY") == 3
         # The backup: kept byte for byte when it can be read, else no byte of one in the slots.
         area = [after[at + 0x3E00:at + 0x3F00] for at in (a, b)] if chip == "xenium" else []
         backup = sorted(area) == sorted([eeprom or b"\xFF" * 256, b"\xFF" * 256]) if area else True
         flags = all(bool(c["flags"] & omos_settings.FLAG_EEPROM) == bool(eeprom) for c in good if chip == "xenium")
-        ok = asked == 2 and silent and no_first and outside and clean and defaults and backup and flags
-        return ok, (f"asked at both starts {asked == 2}, NO first kept them {no_first}; reset: defaults only {clean and defaults}; every byte outside the "
+        ok = asked == 2 and silent and no_first and only_tsop and outside and clean and defaults and backup and flags
+        return ok, (f"asked at both starts {asked == 2}, NO first kept them {no_first}; reset: defaults only {clean and defaults}, only TSOP listed {only_tsop}; every byte outside the "
                     f"settings kept {outside}; the backup {'kept' if eeprom else 'gone'} as asked {backup and flags}")
     return fn
 
@@ -310,7 +313,7 @@ def foreign_change(ctx, profile, where):
     start = where + "_start.bin"
     os.makedirs(os.path.dirname(start), exist_ok=True)
     open(start, "wb").write(before)
-    erase = ["press:START", "wait:0.5", "press:DOWN", "press:DOWN", "press:A", "wait:0.5", "press:A"]
+    erase = ["tool:ERASE THIS BANK"] + H.YES
     steps = H.LIST_START + ["press:DOWN"] + erase + [
         "until:bank 4: before the change: ANOTHER FIRMWARE'S DATA IS THERE@30", "wait:1", "shot:question", "press:B",
         "until:bank 4: before the change: OK@30", "until:erase 4: OK@60", "until:settings not saved (erase)@10", "wait:1", "press:A",

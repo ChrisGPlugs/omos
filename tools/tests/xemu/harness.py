@@ -50,6 +50,12 @@ CRASH = re.compile(r"\*\*\* (bug check|unhandled exception|fatal error \d+|doubl
 SPLASH_RAM, SPLASH_RECORD = 0xC00000, 0x2380  # where an OXOS 2BL copies its splash, and the record that says so (OXOS kernel/boot/bl.cpp)
 BOOTED_STEPS = ["until:cold boot@30", "wait:3", f"mem:splash_record:{SPLASH_RECORD:#x}:16", f"mem:splash:{SPLASH_RAM:#x}:0x40000", "shot:booted"]
 LIST_START = ["until:READY@120", "wait:1.5", "shot:list"]
+# A bank plan's question (docs/bank_sizes.md), NO first: YES carries it out, NO changes nothing.
+ASKED = ["until:OMOS: plan: @30", "wait:0.5"]
+YES = ASKED + ["shot:confirm", "press:DOWN", "wait:0.3", "press:A", "until:OMOS: plan: yes@10"]
+NO = ASKED + ["shot:refused_plan", "press:A", "until:OMOS: plan: no@10", "wait:0.5"]
+# From the browser's list of sources to E:\\OMOS\\BIOS on the hard disk.
+TO_FOLDER = ["until:browse: sources@30", "wait:0.5", "press:DOWN", "press:A", "press:A", "press:A", "until:browse E:\\OMOS\\BIOS: @20", "wait:0.5"]
 ERROR_STEPS = ["wait:25", "shot:error"]
 
 # --- Profiles: the board a case runs on. The three Xenium ones are modchip-xenium's profile= (OMOS_XENIUM_PROFILE); aladdin1mb is
@@ -129,7 +135,7 @@ class Images:
     def splash(self, slot):
         """The splash blob ("XKSPLASH" header + scene) in slot's image: what its 2BL copies to RAM."""
         data = open(self.file(slot), "rb").read()
-        at = data.find(b"XKSPLASH")
+        at = data.find(b"XKSPLASH", 0x40000 if len(data) == 0x80000 else 0)  # a 512 KiB image starts from its upper half
         return data[at:at + 20 + struct.unpack_from("<I", data, at + 12)[0]]
 
 
@@ -511,6 +517,7 @@ the buttons: A B X Y WHITE BLACK BACK START LT RT UP DOWN LEFT RIGHT):
   grab:NAME       with --window: save xemu's window (ffmpeg x11grab) as OUT_DIR/grab_NAME.png: the screen as shown, at any video mode
                   (shot: reads a 640 x 480 surface from guest memory, so a 720p frame comes out scrambled)
   press:B[:N]     press button B (N times);  down:B / up:B  hold it / let go
+  tool:NAME       the manager's list: START, then the tools menu's entry NAME (exit status 3 when the menu does not have it)
   mem:NAME:ADDRESS:SIZE  save guest physical memory as OUT_DIR/NAME.bin
   reset           the console's own reset, asked of the SMC over the SMBus as a kernel does: the chip keeps its bank (Qmp.warm_reset)
   sigstop         stop xemu's process (SIGSTOP): every thread waits, as when xemu freezes; test_harness.py checks the diagnosis with it
@@ -799,6 +806,26 @@ def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
             for _ in range(int(count or 1)):
                 state.setdefault("presses", []).append([button.upper(), round(time.time() - t0, 2)])  # since xemu started
                 pad.press(button.upper())
+        elif kind == "tool":  # START, then the entry by its name: the menu's entries depend on the row
+            pad.press("START")
+            deadline = time.time() + 15
+            while True:
+                log = open(serial_path, "rb").read().decode("latin-1")
+                m = re.compile(r"OMOS: tools: ([^\r\n]*)[\r\n]").search(log, cursor)
+                if m:
+                    break
+                if time.time() > deadline:
+                    raise StepTimeout(f"tool:{arg}: the tools menu did not open")
+                time.sleep(0.1)
+            cursor = m.end()
+            entries = m.group(1).split(", ")
+            if arg not in entries:
+                raise StepTimeout(f"tool:{arg}: not in the menu ({m.group(1)})")
+            time.sleep(0.3)
+            for _ in range(entries.index(arg)):
+                pad.press("DOWN")
+            shot(q, out, "tools", fatal_at, bugcheck_at)
+            pad.press("A")
         elif kind == "mem":
             name, address, size = arg.split(":")
             dump = os.path.join(out, f"{name}.bin")
@@ -1230,7 +1257,8 @@ tools/mkbios.py, giving each image OXOS's boot splash with its colours turned to
 used: these are OXOS's open images (mkbios.py --open). Writes into OUT_DIR:
   slot0_256k.bin                    256 KiB, pink: the console's own flash (TSOP) for xemu's bank 0 (harness.py xemu --tsop)
   slot3_256k.bin .. slot6_256k.bin  256 KiB images: red, blue, amber, purple
-  slot7_512k.bin, slot8_512k.bin    512 KiB: a 256 KiB image twice (teal, orange)
+  slot7_512k.bin, slot8_512k.bin    512 KiB: a 256 KiB image (teal, orange) in the upper half, which the console starts from, and
+                                    another one, its hue turned by 180 degrees, in the lower: a mix-up of the halves shows
   slot9_1m.bin                      1 MiB: OXOS's own 1 MiB image, its splash unchanged (green)
 and colours.json (slot: the colour's name and its RGB, which the tests look for in the screenshots).
 """
@@ -1273,21 +1301,25 @@ def images_main(argv=None):
     splash = open(os.path.join(oxos, "kernel", "splash", "oxos_splash.svg")).read()
     colours = {}
     for slot, (name, hue, size) in IMAGES.items():
-        svg_path = os.path.join(a.out, f"splash_{name}.svg")
-        with open(svg_path, "w") as f:
-            f.write(splash if hue is None else rehue(splash, hue))
-        made = os.path.join(a.out, f"made_{slot}.bin")
-        cmd = [sys.executable, "-I", os.path.join(oxos, "tools", "mkbios.py"), "--open", "--xcodes", f"{build}/boot/xcodes.bin",
-               "--loader", f"{build}/boot/bl.bin", "--reset", f"{build}/boot/reset.bin", "--cromwell", os.path.join(oxos, "third_party", "cromwell"),
-               "--kernel", f"{build}/oxoskrnl.exe", "--out", made, "--splash", svg_path, "--kernel-modules", f"{build}/kernel_modules.exe",
-               "--version-text", f"OMOS-{name}", "--size", "1M" if size == "1M" else "256K"]
-        if size == "1M":
-            cmd += ["--flat-kernel", os.path.join(a.out, "oxoskrnl.flat.exe")]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=300)
-        data = open(made, "rb").read()
-        os.remove(made)
+        def made(hue, label):
+            svg_path = os.path.join(a.out, f"splash_{label}.svg")
+            with open(svg_path, "w") as f:
+                f.write(splash if hue is None else rehue(splash, hue))
+            path = os.path.join(a.out, f"made_{slot}.bin")
+            cmd = [sys.executable, "-I", os.path.join(oxos, "tools", "mkbios.py"), "--open", "--xcodes", f"{build}/boot/xcodes.bin",
+                   "--loader", f"{build}/boot/bl.bin", "--reset", f"{build}/boot/reset.bin", "--cromwell", os.path.join(oxos, "third_party", "cromwell"),
+                   "--kernel", f"{build}/oxoskrnl.exe", "--out", path, "--splash", svg_path, "--kernel-modules", f"{build}/kernel_modules.exe",
+                   "--version-text", f"OMOS-{label}", "--size", "1M" if size == "1M" else "256K"]
+            if size == "1M":
+                cmd += ["--flat-kernel", os.path.join(a.out, "oxoskrnl.flat.exe")]
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=300)
+            image = open(path, "rb").read()
+            os.remove(path)
+            return image
+
+        data = made(hue, name)
         if size == "512K":
-            data *= 2
+            data = made((hue + 180) % 360, name[:4] + "-lo") + data
         out = os.path.join(a.out, f"slot{slot}_{size.lower()}.bin")
         with open(out, "wb") as f:
             f.write(data)

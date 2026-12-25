@@ -10,8 +10,8 @@ usage: test_boot.py [--tier standard|full] [--profiles ...] [--only boot_256,...
 
 Cases (profiles: xemu, genuine-ice, openxenium-legacy are the Xenium's; aladdin1mb the 1 MB Aladdin's):
   boot_256       Xenium: A on slot 3 (256 KiB): 0xEF = 3, a restart, and slot 3's splash in RAM (its 2BL ran)
-  boot_512       Xenium: A on slot 8 (512 KiB): slot 8's splash. A layout the test writes; 0.1.0 offers 256 KiB banks only (decision 58)
-  boot_1m        Xenium: a 1 MiB layout, A on slot 9 (OXOS's own 1 MiB image): slot 9's splash (decision 58, as boot_512)
+  boot_512       Xenium: A on slot 8 (512 KiB): slot 8's splash. The packer writes this layout; test_bank_sizes.py boots banks the console made
+  boot_1m        Xenium: a 1 MiB layout, A on slot 9 (OXOS's own 1 MiB image): slot 9's splash (as boot_512)
   boot_user      Aladdin: A on slot 3: control register 0x06, a restart into flash 0x080000, and slot 3's splash in RAM
   boot_tsop      A on the console-flash row. Xenium: bank 0 (xemu's tsop-path) boots, and a reset stays on it (OpenXenium's TSOPBOOT latch);
                  Aladdin: control 0x20 (chip off), the console's own flash boots
@@ -60,6 +60,7 @@ def image(ctx, chip, key):
             plans = {
                 "a": dict(banks=banks, settings={"layout": 2, "names": NAMES}),
                 "one_mb": dict(banks={9: im.file(9)}, settings={"layout": 4, "names": {9: "OXOS 1 MB"}}),
+                "room": dict(banks={3: im.file(3), 5: im.file(5)}, settings={"names": {3: "Red OXOS", 5: "Amber OXOS"}}),
                 "auto": dict(banks=banks, settings={"layout": 2, "default": 4, "timeout": 3, "names": NAMES}),
                 "stock": dict(boot=H.STOCK_SERIAL, title=None),
                 "wrong_kernel": dict(boot=H.FLASHBOOT["aladdin"]),

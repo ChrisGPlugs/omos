@@ -8,7 +8,7 @@ docs/testing.md.) The fast host test of short memory-unit reads is tests/host/te
 usage: test_media.py [--tier standard|full] [--profiles ...] [--only write_hdd,...] [--out DIR] [--no-build] [--window] [--list]
 
 Cases (Xenium: the image with slots 3, 4 and 8; Aladdin: its one user bank, slot 3):
-  write_hdd        a FATX disk holds a 512 KiB file and a 256 KiB image in E:\\OMOS\\BIOS: the 512 KiB file is refused for a 256 KiB bank, the
+  write_hdd        a FATX disk holds an image and a file no bank takes (Xenium: 300 KiB; Aladdin: 512 KiB) in E:\\OMOS\\BIOS: that file is refused, the
                    image is written (Xenium: slot 3's image into slot 4; Aladdin: slot 4's into slot 3), its hash recorded, the rescan reads it,
                    and the bank then boots the image's splash
   write_mu         a memory unit in front port 2 holds an image (Xenium: slot 4's; Aladdin: slot 5's): written into slot 3, which then boots its
@@ -26,29 +26,29 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H  # noqa: E402
 from test_boot import image  # noqa: E402
 
-# Per chip: (the bank written, the slot whose image the disk holds, its file name, the 512 KiB file), and the memory unit's (bank, slot, name).
-HDD = {"xenium": (4, 3, "red.bin", "orange 512.bin"), "aladdin": (3, 4, "blue.bin", "big 512.bin")}
+# Per chip: (the bank written, the slot whose image the disk holds, its file name, a file no bank takes and its size), and the memory unit's (bank, slot, name).
+HDD = {"xenium": (4, 3, "red.bin", "odd 300.bin", 300 * 1024), "aladdin": (3, 4, "blue.bin", "big 512.bin", 512 * 1024)}
 MU = {"xenium": (3, 4, "blue.bin"), "aladdin": (3, 5, "green.bin")}
 BOOTED = {"xenium": lambda slot: [str(slot)], "aladdin": lambda slot: ["80000"]}
 
 
 def hdd_steps(chip):
-    target = HDD[chip][0]
+    target, size = HDD[chip][0], HDD[chip][4]
     to_bank = ["press:DOWN"] if target == 4 else []
     return H.LIST_START + to_bank + [
-        "press:START", "wait:0.5", "shot:tools", "press:A", "until:browse: sources@30", "wait:0.5", "shot:sources", "press:DOWN", "press:A",
-        "press:A", "press:A", "until:browse E:\\OMOS\\BIOS: 2 items@20", "wait:0.5", "shot:folder", "press:A", "until:is 524288 bytes@10",
-        "wait:0.5", "shot:wrong_size", "press:DOWN", "press:A", "wait:0.5", "shot:confirm", "press:A", f"until:write {target} from@120",
+        "tool:REPLACE THIS BIOS", "until:browse: sources@30", "wait:0.5", "shot:sources", "press:DOWN", "press:A",
+        "press:A", "press:A", "until:browse E:\\OMOS\\BIOS: 2 items@20", "wait:0.5", "shot:folder", "press:A", f"until:is {size} bytes@10",
+        "wait:0.5", "shot:wrong_size", "press:DOWN", "press:A"] + H.YES + [f"until:write {target} from@120",
         "until:settings saved (write)@30", "wait:1", "shot:written", "press:A", f"until:bank {target}: OK used@60", "wait:1", "shot:list_after",
         "press:A", f"until:boot slot {target}@15"] + H.BOOTED_STEPS
 
 
 MU_STEPS = H.LIST_START + [
-    "press:START", "press:A", "until:sources MEMORY UNIT@30", "wait:0.5", "shot:sources", "press:A", "press:A", "press:A",
-    "until:\\OMOS\\BIOS: 1 items@20", "wait:0.5", "shot:folder", "press:A", "wait:0.5", "shot:confirm", "press:A", "until:write 3 from@120",
+    "tool:REPLACE THIS BIOS", "until:sources MEMORY UNIT@30", "wait:0.5", "shot:sources", "press:A", "press:A", "press:A",
+    "until:\\OMOS\\BIOS: 1 items@20", "wait:0.5", "shot:folder", "press:A"] + H.YES + ["until:write 3 from@120",
     "until:settings saved (write)@30", "wait:1", "shot:written", "press:A", "until:bank 3: OK used@60", "wait:1", "shot:list_after", "press:A",
     "until:boot slot 3@15"] + H.BOOTED_STEPS
-DAMAGED_STEPS = H.LIST_START + ["press:START", "press:A", "until:sources MEMORY UNIT@30", "press:A", "until:is not a FATX folder@30", "wait:0.5",
+DAMAGED_STEPS = H.LIST_START + ["tool:ADD A BIOS", "until:sources MEMORY UNIT@30", "press:A", "until:is not a FATX folder@30", "wait:0.5",
                                 "shot:damaged", "press:BACK"]
 
 
@@ -81,9 +81,9 @@ def unit(ctx, chip, case, where):
 def judge_write(chip, case, im, run):
     serial = run.serial
     if case == "write_hdd":
-        target, source, name, big = HDD[chip]
+        target, source, name, big, size = HDD[chip]
         path = r"E:\\OMOS\\BIOS\\" + re.escape(name)
-        refused = f"OMOS: write {target}: E:\\OMOS\\BIOS\\{big} is 524288 bytes" in serial
+        refused = f"OMOS: add: E:\\OMOS\\BIOS\\{big} is {size} bytes: no bank of this size" in serial
     else:
         target, source, _ = MU[chip]
         path = r"MU\d+:\\OMOS\\BIOS\\\w+\.bin"
@@ -96,7 +96,7 @@ def judge_write(chip, case, im, run):
     booted = found == source and resets[-1:] == BOOTED[chip](target)
     sources = re.findall(r"OMOS: browse: sources (.+)", serial)
     return written and refused and booted, (f"sources {sources[-1:]}; write: {m.groups() if m else None}, slot {source}'s sha256 "
-                                            f"{im.sha(source)[:16]}, rescan {rescans[-1:]}; 512 KiB file refused: {refused}; slot {target} boots "
+                                            f"{im.sha(source)[:16]}, rescan {rescans[-1:]}; the file of another size refused: {refused}; slot {target} boots "
                                             f"slot {found}'s splash, resets {resets[-2:]}")
 
 
@@ -105,9 +105,13 @@ def media_case(case):
         chip = H.chip_of(profile)
         disk = usb = None
         if case == "write_hdd":
-            target, source, name, big = HDD[chip]
+            target, source, name, big, size = HDD[chip]
+            odd = os.path.join(where + "_odd.bin")
+            os.makedirs(os.path.dirname(odd), exist_ok=True)
+            open(odd, "wb").write(H.pattern(size, 7))
             disk = H.make_disk(os.path.join(where + "_disk.img"), [f"{ctx.images.file(source)}=E:\\OMOS\\BIOS\\{name}",
-                                                                    f"{ctx.images.file(8)}=E:\\OMOS\\BIOS\\{big}"], log=os.path.join(ctx.out, "media.log"))
+                                                                    f"{odd}=E:\\OMOS\\BIOS\\{big}"], log=os.path.join(ctx.out, "media.log"))
+            os.remove(odd)
             steps = hdd_steps(chip)
         else:
             usb = unit(ctx, chip, case, where)

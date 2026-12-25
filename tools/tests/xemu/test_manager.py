@@ -10,7 +10,7 @@ Cases:
   list           Xenium: slots 3, 4 and 8 listed with their names, used, each bank's SHA-256 as the image file's; Aladdin: the chip found
                  (0xF70F reads 0x11, flash bf/5b, 256 sectors), its one user bank (slot 3) listed, the bank register back on the boot bank
   about          Aladdin: LT from the BANKS tab shows the ABOUT tab, RT goes back
-  copy_verify    Xenium: copy slot 3 into slot 4, then verify slot 4: it matches its record and slot 3's hash
+  copy_verify    Xenium: slot 3 is copied, and COPY picks the free slot 4 for it; then verify slot 4: it matches its record and slot 3's hash
   verify         Aladdin: verify slot 3: it matches the hash its settings recorded
   copy_hidden    Aladdin: the tools menu leaves COPY out (one user bank); nothing written
   erase          erase a bank (Xenium slot 4, Aladdin slot 3): it reads as empty, A on it boots nothing; Aladdin: no erase outside the user bank
@@ -30,8 +30,6 @@ import harness as H  # noqa: E402
 import omos_settings  # noqa: E402
 from test_boot import image, size_report  # noqa: E402
 
-# The 1 MB Aladdin's tools menu, from its first entry: WRITE, ERASE, VERIFY, GUARD (no COPY: one user bank).
-TOOLS = {"write": [], "erase": ["press:DOWN"], "verify": ["press:DOWN:2"], "guard": ["press:UP"]}
 LIST = H.LIST_START
 
 
@@ -39,15 +37,15 @@ def xenium_steps(case):
     if case == "list":
         return LIST
     if case == "copy_verify":
-        return LIST + ["press:START", "press:DOWN", "wait:0.5", "shot:tools", "press:A", "wait:0.5", "shot:target", "press:A", "wait:0.5",
-                       "shot:confirm", "press:A", "until:copy 3 -> 4@120", "until:settings saved@30", "wait:1", "shot:copied", "press:A",
-                       "press:DOWN", "press:START", "press:DOWN:3", "press:A", "press:A", "until:verify 4@120", "wait:1", "shot:verified", "press:A"]
+        return LIST + ["tool:COPY THIS BIOS"] + H.YES + ["until:copy 3 -> 4@120", "until:settings saved@30", "wait:1", "shot:copied", "press:A",
+                       "until:bank 4: OK used@60", "press:DOWN", "tool:VERIFY AGAINST ITS RECORD", "wait:0.5", "press:A", "until:verify 4@120", "wait:1",
+                       "shot:verified", "press:A"]
     if case == "erase":
-        return LIST + ["press:DOWN", "press:START", "press:DOWN:2", "press:A", "wait:0.5", "shot:confirm", "press:A", "until:erase 4@120",
+        return LIST + ["press:DOWN", "tool:ERASE THIS BANK"] + H.YES + ["until:erase 4@120",
                        "until:settings saved@30", "wait:1", "shot:erased", "press:A", "until:bank 4: OK empty@60", "wait:1", "shot:list_after",
                        "press:A", "wait:1", "shot:refused"]
     if case == "guard":
-        return LIST + ["press:START", "press:UP", "press:A", "press:A", "until:manager header@60", "wait:1", "shot:guard"]
+        return LIST + ["tool:CHECK THE FLASH GUARD", "wait:0.5", "press:A", "until:manager header@60", "wait:1", "shot:guard"]
     raise ValueError(case)
 
 
@@ -57,19 +55,18 @@ def aladdin_steps(case):
     if case == "about":
         return LIST + ["press:LT", "until:OMOS: tab about@10", "wait:1", "shot:about", "press:RT", "until:OMOS: tab banks@10", "wait:0.5", "shot:closed"]
     if case == "verify":
-        return LIST + ["press:START"] + TOOLS["verify"] + ["press:A", "wait:0.5", "shot:confirm", "press:A", "until:verify 3@120", "wait:1",
+        return LIST + ["tool:VERIFY AGAINST ITS RECORD", "wait:0.5", "shot:confirm", "press:A", "until:verify 3@120", "wait:1",
                                                            "shot:verified", "press:A"]
     if case == "copy_hidden":
         return LIST + ["press:START", "until:OMOS: tools:@10", "wait:0.5", "shot:tools", "press:B"]
     if case == "erase":
-        return LIST + ["press:START"] + TOOLS["erase"] + ["press:A", "wait:0.5", "shot:confirm", "press:A", "until:erase 3@120",
+        return LIST + ["tool:ERASE THIS BANK"] + H.YES + ["until:erase 3@120",
                                                           "until:settings saved@30", "wait:1", "shot:erased", "press:A", "until:bank 3: OK empty@60",
                                                           "wait:1", "shot:list_after", "press:A", "wait:1", "shot:refused"]
     if case == "guard":
-        return LIST + ["press:START"] + TOOLS["guard"] + ["press:A", "press:A", "until:manager header@60", "wait:1", "shot:guard"]
+        return LIST + ["tool:CHECK THE FLASH GUARD", "wait:0.5", "press:A", "until:manager header@60", "wait:1", "shot:guard"]
     if case == "wp_refused":
-        return LIST + ["press:START", "press:A", "until:browse: sources@30", "press:DOWN", "press:A", "press:A", "press:A",
-                       "until:browse E:\\OMOS\\BIOS: 2 items@20", "press:DOWN", "press:A", "wait:0.5", "shot:confirm", "press:A",
+        return LIST + ["tool:REPLACE THIS BIOS"] + H.TO_FOLDER + ["press:DOWN", "press:A"] + H.YES + [
                        "until:bank 3: before the change: PROTECTED BY THE CHIP@30", "wait:2", "shot:refused", "press:A", "wait:1", "shot:list_after"]
     raise ValueError(case)
 
@@ -127,7 +124,7 @@ def judge_aladdin(case, im, run):
     if case == "copy_hidden":
         menu = re.search(r"OMOS: tools: (.*)", serial)
         listed = menu.group(1).strip() if menu else None
-        ok = listed == "WRITE FROM A FILE, ERASE THIS BANK, VERIFY AGAINST ITS RECORD, CHECK THE FLASH GUARD" and "aladdin_flash" not in xemu
+        ok = listed == "ADD A BIOS, REPLACE THIS BIOS, ERASE THIS BANK, VERIFY AGAINST ITS RECORD, CHECK THE FLASH GUARD" and "aladdin_flash" not in xemu
         return ok, f"tools menu: {listed}; nothing erased or programmed"
     if case == "erase":
         ok = "OMOS: erase 3: OK" in serial and re.search(r"OMOS: bank 3: OK empty sha256", serial) is not None and "OMOS: boot slot" not in serial
@@ -159,7 +156,7 @@ def manager_case(case):
             disk = H.make_disk(os.path.join(ctx.out, "images", "wp_disk.img"), [f"{ctx.images.file(4)}=E:\\OMOS\\BIOS\\blue.bin",
                                                                               f"{ctx.images.file(8)}=E:\\OMOS\\BIOS\\big 512.bin"])
             props = ("wp=off",)
-        start = image(ctx, chip, "a")
+        start = image(ctx, chip, "room" if case == "copy_verify" else "a")
         run = H.boot(start, where, steps, profile, props=props, disk=disk, kernel_map=H.FLASHBOOT_DIR[chip], window=ctx.window, timeout=300,
                      save_flash=case == "wp_refused")
         run.before = open(start, "rb").read()
@@ -176,7 +173,7 @@ def erase_refused(ctx, profile, where):
     os.makedirs(os.path.dirname(start), exist_ok=True)
     before = H.genuine_image(new)
     open(start, "wb").write(before)
-    steps = H.LIST_START + ["press:DOWN", "press:START", "press:DOWN:2", "press:A", "wait:0.5", "shot:confirm", "press:A", "until:OMOS: erase 4@120",
+    steps = H.LIST_START + ["press:DOWN", "tool:ERASE THIS BANK"] + H.YES + ["until:OMOS: erase 4@120",
                             "wait:1.5", "shot:failed", "press:A", "wait:1", "shot:list_after"]
     run = H.boot(start, where, steps, profile, props=("fail-sector=0x050000",), save_flash=True, window=ctx.window)
     os.remove(start)

@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OMOS = os.path.dirname(os.path.dirname(HERE))
 XEMU_DIR = os.path.join(HERE, "xemu")
 # In the order they run: the quick ones first, so a broken build shows within minutes.
-STANDARD = ["xenium_driver", "boot", "manager", "settings", "media", "diag", "eeprom_backup", "hdd_security", "kernel_contract", "flash_tool",
+STANDARD = ["xenium_driver", "boot", "manager", "settings", "media", "bank_sizes", "diag", "eeprom_backup", "hdd_security", "kernel_contract", "flash_tool",
             "power_cut", "bank_power_cut"]
 FULL = STANDARD + ["harness", "boot_time", "reproducible"]
 BUILD = ["manager", "flashboot", "stock", "images", "flash_tool", "diag", "driver_title"]
