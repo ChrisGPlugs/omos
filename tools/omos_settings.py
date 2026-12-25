@@ -31,6 +31,8 @@ def sectors(flash_size):
     return SLOT_A, SLOT_B, SLOT_SIZE, True
 NAME_FIELD, OFFSET_NAMES, OFFSET_HASHES, HASH_BYTES = 32, 32, 256, 16
 UNFINISHED_MARK = b"OMOS-UNFINISHED!"  # in a slot's hash field: the bank's last change did not finish (decode gives it in "hashes")
+NO_RECORD_MARK = b"OMOS-NO-RECORD!!"   # a settings reset left the slot out of the list; its space is free
+FOUND_MARK = b"OMOS-FOUND-BANK!"       # the settings were missing: listed as found, no record
 LAYOUT_LOWER_512, LAYOUT_UPPER_512, LAYOUT_ONE_MB = 0x01, 0x02, 0x04
 USER_SLOTS = range(3, 10)
 

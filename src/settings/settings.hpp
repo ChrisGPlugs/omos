@@ -63,9 +63,26 @@ constexpr char UNFINISHED_MARK[RECORDED_HASH_BYTES + 1] = "OMOS-UNFINISHED!";
 [[nodiscard]] bool IsUnfinished(const Settings &settings, uint8_t slot);
 void MarkUnfinished(Settings *settings, uint8_t slot);
 
+// Two more reserved texts in the hash field (decision 65, docs/bank_sizes.md section 6). Like the unfinished mark they are no hash, and
+// RecordHash clears them.
+//   no record: a settings reset left the slot out of the list. Its data is still in the flash; the space is free for new images.
+//   found: the settings were missing or damaged, so nothing is known of what the slot holds. Listed and bootable; a plan that uses its
+//   space names it. Naming it (Rename) makes it an ordinary bank without a hash. On an empty bank it means nothing.
+constexpr char NO_RECORD_MARK[RECORDED_HASH_BYTES + 1] = "OMOS-NO-RECORD!!";
+constexpr char FOUND_MARK[RECORDED_HASH_BYTES + 1] = "OMOS-FOUND-BANK!";
+[[nodiscard]] bool HasNoRecord(const Settings &settings, uint8_t slot);
+[[nodiscard]] bool IsFound(const Settings &settings, uint8_t slot);
+
+// Every setting at its default, with a mark on the banks of the default layout. TSOP_ONLY: after a settings reset, only the console's own
+// flash is left in the list. FOUND: the settings are missing.
+enum class Banks : uint8_t { TSOP_ONLY, FOUND };
+[[nodiscard]] Settings Defaults(const chip::Chip &chip, Banks banks);
+
 // The name of slot (3-9), or "".
 [[nodiscard]] const char *NameOf(const Settings &settings, uint8_t slot);
 void SetName(Settings *settings, uint8_t slot, const char *name);
+// The owner names a bank: SetName, and a found bank becomes an ordinary one (not with an empty name).
+void Rename(Settings *settings, uint8_t slot, const char *name);
 
 // The record's bytes (RECORD_SIZE), and back; Decode checks the magic, version, size, CRC and every field's range (the
 // layout and the default bank against chip's banks).
@@ -88,7 +105,7 @@ enum class Contents : uint8_t { ERASED, OMOS, FOREIGN };
 enum class Source : uint8_t {
     COPY_A,    // the newest good copy was slot A's
     COPY_B,
-    DEFAULTS,  // neither copy is good
+    DEFAULTS,  // neither copy is good: Defaults(Banks::FOUND)
 };
 // The EEPROM backup in a newer OMOS's copy.
 enum class NewerBackup : uint8_t {

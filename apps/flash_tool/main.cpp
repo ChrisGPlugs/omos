@@ -421,7 +421,8 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
     }
     if (resetSettings || replaceForeign) {
         // Slot A first (the defaults), then B erased only after A verified.
-        chip::Result r = install::ResetSettings(chip, LogLine, replaceForeign, resetSettings);
+        chip::Result r = install::ResetSettings(chip, LogLine, replaceForeign, resetSettings,
+                                                 resetSettings ? settings::Banks::TSOP_ONLY : settings::Banks::FOUND);
         if (r != chip::Result::OK && chip.Faulted())
             Halt(screen, std::string("SETTINGS RESET: ") + chip::ResultName(r));
         if (r != chip::Result::OK)

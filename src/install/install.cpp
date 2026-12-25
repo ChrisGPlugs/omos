@@ -310,29 +310,12 @@ bool ForeignSettingsData(chip::Chip &chip)
     return loaded.foreignA || loaded.foreignB;
 }
 
-chip::Result ResetSettings(chip::Chip &chip, const Log &log, bool replaceForeign, bool replaceNewer)
+chip::Result ResetSettings(chip::Chip &chip, const Log &log, bool replaceForeign, bool replaceNewer, settings::Banks banks)
 {
     ScopeKeeper scope(chip, chip::WriteScope::SETTINGS);
-    if (!chip.SettingsEnvelope()) {
-        settings::Loaded now{};
-        if (chip::Result r = settings::Load(chip, &now); r != chip::Result::OK)
-            return r;
-        if (now.Newer() && !replaceNewer)
-            return chip::Result::NEWER_SETTINGS;
-        std::array<uint32_t, 2> sectors = chip.SettingsSlots();
-        if (now.newerA)  // a newer OMOS's copy goes last: a power cut in between must not leave an out-of-date older copy in charge
-            std::swap(sectors[0], sectors[1]);
-        for (uint32_t sector : sectors) {
-            chip::Result r = chip.EraseSector(sector);
-            log(Format("settings sector %#08x: erase %s", static_cast<unsigned>(sector), chip::ResultName(r)));
-            if (r != chip::Result::OK)
-                return r;
-        }
-        return chip::Result::OK;
-    }
-    // The defaults first, as a new copy in the slot without the newest good one; only then the other slot erased.
+    // The defaults first, as a new copy in the slot without the newest good (or newer OMOS's) one; only then the other slot erased.
     uint32_t written = 0;
-    chip::Result r = settings::Save(chip, settings::Settings{}, &written, replaceForeign, replaceNewer);
+    chip::Result r = settings::Save(chip, settings::Defaults(chip, banks), &written, replaceForeign, replaceNewer);
     log(Format("settings: defaults written to slot %#08x: %s", static_cast<unsigned>(written), chip::ResultName(r)));
     if (r != chip::Result::OK)
         return r;

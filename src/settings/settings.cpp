@@ -8,7 +8,8 @@
 //   32 7 names of 32 bytes (slots 3-9), zero-terminated printable ASCII
 //   256 7 recorded hashes of 16 bytes (slots 3-9): the first half of the bank's SHA-256 when it was written, 0: none
 //   368-511 reserved (0)
-// A hash field holding the text "OMOS-UNFINISHED!" is the unfinished mark: the bank's last change did not finish.
+// A hash field holding the text "OMOS-UNFINISHED!" is the unfinished mark: the bank's last change did not finish. "OMOS-NO-RECORD!!" and
+// "OMOS-FOUND-BANK!" are the marks of a settings reset and of missing settings (settings.hpp).
 // What every later version keeps, so that this one can recognise it and leave it alone (NewerVersion): a record's magic,
 // version, size and CRC-32 of bytes 16 to size - 1, its layout at 16 and its unfinished marks, with the OMOS that wrote it as text at
 // 20; an envelope's magic, version, header CRC at 0x3C and commit byte, and the record at 0x40.
@@ -75,6 +76,17 @@ Contents ContentsOf(const uint8_t *slot, uint32_t size)
     return magic == ENVELOPE_MAGIC || magic == MAGIC ? Contents::OMOS : Contents::FOREIGN;
 }
 
+bool HasMark(const Settings &settings, uint8_t slot, const char *mark)
+{
+    return chip::IsSettingsSlot(slot) && std::memcmp(settings.hashes[slot - 3u].data(), mark, RECORDED_HASH_BYTES) == 0;
+}
+
+void SetMark(Settings *settings, uint8_t slot, const char *mark)
+{
+    if (chip::IsSettingsSlot(slot))
+        std::memcpy(settings->hashes[slot - 3u].data(), mark, RECORDED_HASH_BYTES);
+}
+
 }  // namespace
 
 uint32_t Crc32(const uint8_t *data, uint32_t length)
@@ -107,7 +119,7 @@ bool RecordedHash(const Settings &settings, uint8_t slot, const uint8_t **hash)
 {
     if (!chip::IsSettingsSlot(slot))
         return false;
-    if (IsUnfinished(settings, slot))
+    if (IsUnfinished(settings, slot) || HasNoRecord(settings, slot) || IsFound(settings, slot))
         return false;
     const auto &h = settings.hashes[slot - 3u];
     for (uint8_t b : h) {
@@ -131,13 +143,39 @@ void RecordHash(Settings *settings, uint8_t slot, const uint8_t *sha256)
 
 bool IsUnfinished(const Settings &settings, uint8_t slot)
 {
-    return chip::IsSettingsSlot(slot) && std::memcmp(settings.hashes[slot - 3u].data(), UNFINISHED_MARK, RECORDED_HASH_BYTES) == 0;
+    return HasMark(settings, slot, UNFINISHED_MARK);
+}
+
+bool HasNoRecord(const Settings &settings, uint8_t slot)
+{
+    return HasMark(settings, slot, NO_RECORD_MARK);
+}
+
+bool IsFound(const Settings &settings, uint8_t slot)
+{
+    return HasMark(settings, slot, FOUND_MARK);
+}
+
+Settings Defaults(const chip::Chip &chip, Banks banks)
+{
+    Settings s{};
+    std::array<uint8_t, 4> slots{};
+    int count = chip.ListBanks(s.layout, &slots);
+    for (int i = 0; i < count; i++)
+        SetMark(&s, slots[static_cast<size_t>(i)], banks == Banks::FOUND ? FOUND_MARK : NO_RECORD_MARK);
+    return s;
+}
+
+void Rename(Settings *settings, uint8_t slot, const char *name)
+{
+    SetName(settings, slot, name);
+    if (*name && IsFound(*settings, slot))
+        RecordHash(settings, slot, nullptr);
 }
 
 void MarkUnfinished(Settings *settings, uint8_t slot)
 {
-    if (chip::IsSettingsSlot(slot))
-        std::memcpy(settings->hashes[slot - 3u].data(), UNFINISHED_MARK, RECORDED_HASH_BYTES);
+    SetMark(settings, slot, UNFINISHED_MARK);
 }
 
 void Encode(const Settings &settings, uint8_t *record)
@@ -388,7 +426,7 @@ chip::Result Load(chip::Chip &chip, Loaded *loaded)
         loaded->settings = sb;
         loaded->source = Source::COPY_B;
     } else {
-        loaded->settings = Settings{};
+        loaded->settings = Defaults(chip, Banks::FOUND);
         loaded->source = Source::DEFAULTS;
     }
     loaded->backup = false;

@@ -247,14 +247,14 @@ void CheckInstall(const char *name)
     else
         sim.stuckSector = UINT32_MAX;
 
-    // Settings: the format on the chip, and a reset that erases the settings sectors only. (The test image's bytes fill the
+    // Settings: the format on the chip, and a reset that writes the settings slots only. (The test image's bytes fill the
     // Xenium's slots, as another firmware's data would: the owner's yes is given.)
     settings::Settings fresh;
     CHECK(settings::Save(d, fresh, nullptr, true) == Result::OK);
     CHECK(install::StoredSettingsFormat(d) == settings::VERSION);
     before = sim.flash;
     CHECK(install::ResetSettings(d, keep, true) == Result::OK);
-    CHECK(install::StoredSettingsFormat(d) == (d.SettingsEnvelope() ? settings::VERSION : 0));  // Xenium: a defaults copy
+    CHECK(install::StoredSettingsFormat(d) == settings::VERSION);  // a defaults copy, with the banks marked
     for (size_t a = 0; a < N; a++) {
         bool inSettings = false;
         for (uint32_t sector : d.SettingsSlots())

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../chip/chip.hpp"
+#include "../settings/settings.hpp"
 
 namespace omos::install {
 
@@ -104,11 +105,13 @@ struct Outcome {
 // OMOS wrote gives its version (settings::Loaded::newerA).
 [[nodiscard]] uint16_t StoredSettingsFormat(chip::Chip &chip);
 
-// OMOS starts from its defaults (the settings scope only). The Aladdin: both settings sectors erased. The Xenium (settings
-// addendum v0.2, 5.3): a defaults copy written and verified in the slot without the newest good copy first, then the other
-// slot erased; a slot with another firmware's data is touched only with replaceForeign (the owner's yes), and settings a
+// OMOS starts from its defaults (the settings scope only; settings addendum v0.2, 5.3): a defaults copy written and verified in
+// the slot without the newest good copy first, then the other slot erased. banks says what the list shows then: a reset the owner
+// chose leaves only TSOP (decision 65); one that only replaces another firmware's data leaves the banks found, without a record.
+// No bank is erased either way. A slot with another firmware's data is touched only with replaceForeign (the owner's yes), and settings a
 // newer OMOS wrote only with replaceNewer (the owner's yes to a reset; else NEWER_SETTINGS and nothing written).
-[[nodiscard]] chip::Result ResetSettings(chip::Chip &chip, const Log &log, bool replaceForeign = false, bool replaceNewer = false);
+[[nodiscard]] chip::Result ResetSettings(chip::Chip &chip, const Log &log, bool replaceForeign = false, bool replaceNewer = false,
+                                         settings::Banks banks = settings::Banks::TSOP_ONLY);
 // Whether either settings slot holds another firmware's data (not erased, not OMOS's): an install or a settings write
 // over it needs the owner's yes first (settings addendum v0.2, 5.1). Always false on chips without the envelope.
 [[nodiscard]] bool ForeignSettingsData(chip::Chip &chip);
