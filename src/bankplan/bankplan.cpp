@@ -24,7 +24,7 @@ bool Overlap(const A &a, const B &b)
 }
 
 // What a candidate costs, compared from the first field on: the smaller is the better.
-using Cost = std::array<uint32_t, 8>;
+using Cost = std::array<uint32_t, 7>;
 
 uint32_t SmallestBank(const chip::Chip &chip)
 {
@@ -190,7 +190,6 @@ Plan MakePlan(const chip::Chip &chip, const State &state, const Request &request
                          unrecordedUnits,
                          place != nullptr,
                          place != nullptr && Has(removed, place->slot),
-                         place != nullptr && candidate.autoBoot == AutoBoot::MOVES,
                          target.size == unit && !NeighbourUsed(state, target, removed),
                          target.id,
                          place != nullptr ? place->slot : 0u};

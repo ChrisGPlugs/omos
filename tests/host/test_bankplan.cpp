@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../../src/bankplan/bankplan.hpp"
+#include "../../src/bankplan/plan_text.hpp"
 #include "../../src/install/install.hpp"
 #include "helpers.hpp"
 #include "sim_aladdin.hpp"
@@ -481,6 +482,51 @@ TEST(PlansForEveryArrangement)
     CHECK(plans > 5000 && ready > 1000 && moves > 100);
 }
 
+// The question names every bank whose data goes, and says what happens to auto-boot (docs/bank_sizes.md section 2).
+TEST(PlanTextNamesWhatItTouches)
+{
+    EveryArrangement(ALL_KINDS, [&](uint8_t layout, const std::vector<Holds> &holds) {
+        State state = StateOf(layout, holds);
+        Slots images = bankplan::Removable(state);
+        if (!images.empty())
+            state.settings.defaultSlot = images[holds.size() % images.size()];
+        for (uint32_t size : {K256, K512, MB}) {
+            for (const Slots &removed : EveryRemoval(state)) {
+                Plan plan = Make(state, size, removed);
+                if (!plan.Ready()) {
+                    CHECK(bankplan::WhyNot(state, plan).find("PICK") != std::string::npos);
+                    continue;
+                }
+                bankplan::Text text = bankplan::Describe(state, plan, bankplan::Purpose::ADD, "new", size, 0);
+                std::string all;
+                for (const std::string &line : text.lines)
+                    all += line + "\n";
+                bool good = all.find("INTO SLOT " + std::to_string(plan.target)) != std::string::npos;
+                bool loses = false;
+                for (const bankplan::Bank &bank : state.banks) {
+                    bool touched = Has(plan.changed, bank.slot) || bank.slot == plan.moveTo;
+                    bool dataGone = touched && bank.slot != plan.moveFrom && bank.holds != E && bank.holds != U;
+                    loses = loses || dataGone;
+                    if (dataGone || bank.slot == plan.moveFrom)
+                        good = good && all.find("SLOT " + std::to_string(bank.slot)) != std::string::npos;
+                }
+                good = good && loses == (all.find("NOTHING IS LOST") == std::string::npos);
+                good = good && (plan.autoBoot == AutoBoot::OFF) == (all.find("IT IS TURNED OFF") != std::string::npos);
+                good = good && (plan.autoBoot == AutoBoot::MOVES) == (all.find("AUTO-BOOT MOVES WITH IT") != std::string::npos);
+                CHECK(good);
+            }
+        }
+    });
+    State state = StateOf(0, {E, R, L, F});
+    settings::SetName(&state.settings, 4, "Blue");
+    state.settings.defaultSlot = 4;
+    bankplan::Text text = bankplan::Describe(state, Make(state, K512, {5}), bankplan::Purpose::ADD, "Bios 512", K512, 0);
+    CHECK(text.question == "ADD \"Bios 512\" (512 KB)?" && text.yes == "YES, REMOVE IT AND WRITE");
+    CHECK(text.lines[0] == "1  REMOVE (NO NAME) (SLOT 5)" && text.lines[1] == "2  MOVE \"Blue\" FROM SLOT 4 TO SLOT 5. AUTO-BOOT MOVES WITH IT" &&
+          text.lines[2] == "3  WRITE \"Bios 512\" INTO SLOT 7");
+    CHECK(bankplan::SizeText(300 * 1024) == "300 KB" && bankplan::SizeText(MB) == "1 MB" && bankplan::SizeText(307) == "307 BYTES");
+}
+
 // The rules of docs/bank_sizes.md section 2 and 3, one by one.
 TEST(PlansFollowTheRules)
 {
@@ -499,13 +545,13 @@ TEST(PlansFollowTheRules)
     p = Make(StateOf(4, {E}), K512);
     CHECK(p.target == 7 && p.layout == 1);
     CHECK(Make(StateOf(0, {E, E, E, E}), 0x4B000).outcome == Outcome::BAD_SIZE);
-    // One move, of the recorded image that frees bank 7, unless it is the auto-boot one.
+    // One move, of the recorded image that frees bank 7; auto-boot moves with it.
     State state = StateOf(0, {E, R, R, E});
     p = Make(state, K512);
     CHECK(p.target == 7 && p.moveFrom == 4 && p.moveTo == 6 && p.layout == 1 && p.lost.empty() && p.changed == Slots({3, 4}));
     state.settings.defaultSlot = 4;
     p = Make(state, K512);
-    CHECK(p.target == 8 && p.moveFrom == 5 && p.moveTo == 3 && p.autoBoot == AutoBoot::KEPT && p.layout == 2);
+    CHECK(p.target == 7 && p.moveFrom == 4 && p.moveTo == 6 && p.autoBoot == AutoBoot::MOVES && p.layout == 1);
     state = StateOf(0, {E, R, L, E});
     state.settings.defaultSlot = 4;
     p = Make(state, K512);
