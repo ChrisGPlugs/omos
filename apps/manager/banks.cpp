@@ -60,49 +60,24 @@ chip::Result Scan(chip::Chip &driver, uint8_t slot, BankState *state, const Prog
     return chip::Result::OK;
 }
 
-chip::Result Copy(chip::Chip &driver, uint8_t from, uint8_t to, std::array<uint8_t, 32> *sha256, const Progress &progress)
-{
-    const chip::Slot *src = driver.FindSlot(from), *dst = driver.FindSlot(to);
-    if (src == nullptr || dst == nullptr || !driver.IsUserSlot(from) || !driver.IsUserSlot(to))
-        return chip::Result::PROTECTED;
-    if (src->size != dst->size || from == to)
-        return chip::Result::OUT_OF_RANGE;
-    std::vector<uint8_t> image(src->size);
-    for (uint32_t done = 0; done < src->size; done += CHUNK) {
-        if (chip::Result r = driver.Read(src->offset + done, image.data() + done, CHUNK); r != chip::Result::OK)
-            return r;
-        if (progress)
-            progress("READING", done + CHUNK, src->size);
-    }
-    // The source may share flash with the destination only when they are the same bank (refused above): slots of the
-    // same size never overlap.
-    return Write(driver, to, image, sha256, progress);
-}
-
-chip::Result Write(chip::Chip &driver, uint8_t slot, const std::vector<uint8_t> &image, std::array<uint8_t, 32> *sha256,
-                     const Progress &progress)
-{
-    if (chip::Result r = bank_change::WriteImage(driver, slot, image, progress); r != chip::Result::OK)
-        return r;
-    *sha256 = ToArray(xodk::crypto::hash::HashBytesSHA256(std::as_bytes(std::span(image))));
-    return chip::Result::OK;
-}
-
-chip::Result Erase(chip::Chip &driver, uint8_t slot, const Progress &progress)
+chip::Result ReadImage(chip::Chip &driver, uint8_t slot, std::vector<uint8_t> *image, const Progress &progress)
 {
     const chip::Slot *s = driver.FindSlot(slot);
     if (s == nullptr || !driver.IsUserSlot(slot))
-        return chip::Result::PROTECTED;
-    if (progress)
-        progress("ERASING", 0, s->size);
-    if (chip::Result r = driver.EraseRange(s->offset, s->size); r != chip::Result::OK)
-        return r;
-    bool erased = false;
-    if (chip::Result r = driver.IsErased(s->offset, s->size, &erased); r != chip::Result::OK)
-        return r;
-    if (progress)
-        progress("CHECKING", s->size, s->size);
-    return erased ? chip::Result::OK : chip::Result::MISMATCH;
+        return chip::Result::OUT_OF_RANGE;
+    image->resize(s->size);
+    for (uint32_t done = 0; done < s->size; done += CHUNK) {
+        if (chip::Result r = driver.Read(s->offset + done, image->data() + done, CHUNK); r != chip::Result::OK)
+            return r;
+        if (progress)
+            progress("READING", done + CHUNK, s->size);
+    }
+    return chip::Result::OK;
+}
+
+std::array<uint8_t, 32> Sha256(std::span<const uint8_t> data)
+{
+    return ToArray(xodk::crypto::hash::HashBytesSHA256(std::as_bytes(data)));
 }
 
 Verdict Verify(chip::Chip &driver, const settings::Settings &settings, uint8_t slot, BankState *state, const Progress &progress)

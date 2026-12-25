@@ -4,9 +4,9 @@
 // The OMOS bank manager: the title OXOS's FLASHBOOT kernel boots from the chip's manager bank (Xenium bank 2, or the 1 MB
 // Aladdin's 512 KiB bank). It finds the chip (src/chip), lists its user banks (slot, size, name, empty or used, a short
 // SHA-256), boots one (A: the chip selects it, then a restart), renames one (X, on an
-// on-screen keyboard), makes one the default (Y), and opens the tools (the triggers): writing an image from a file on the
-// hard disk or a memory unit (picked in a folder browser), copy, erase and verify, each behind a question, and a check
-// that the flash guard refuses protected flash. With a default bank set it first counts down and
+// on-screen keyboard), makes one the default (Y), and opens the tools (START): adding a BIOS from a file on the hard disk or a
+// memory unit (picked in a folder browser; its size decides the bank, src/bankplan), replacing, copying, erasing and
+// verifying one, each behind a question with NO first where something is lost, and a check that the flash guard refuses protected flash. With a default bank set it first counts down and
 // boots it, unless a button is pressed or held. START shows the About box (the name and the credits for this chip).
 //
 // Every step is also printed ("OMOS: ..."), which a serial kernel puts on COM1 for the tests (tools/tests/xemu/).
@@ -25,6 +25,7 @@
 #include <utility>
 
 #include "banks.hpp"
+#include "../../src/bankplan/plan_text.hpp"
 #include "../../src/console/console.hpp"
 #include "../../src/eeprom/console/adapter.hpp"
 #include "../../src/eeprom/service.hpp"
@@ -64,6 +65,8 @@ void BuildRows()
     int count = device->ListBanks(current.layout, &slots);
     for (int i = 0; i < count; i++) {
         uint8_t slot = slots[static_cast<size_t>(i)];
+        if (settings::HasNoRecord(current, slot))  // a settings reset left it out of the list (decision 65)
+            continue;
         const chip::Slot *s = device->FindSlot(slot);
         screen::Row row;
         row.slot = slot;
@@ -74,6 +77,7 @@ void BuildRows()
         const uint8_t *recorded = nullptr;
         row.hashRecorded = settings::RecordedHash(current, slot, &recorded);
         row.unfinished = settings::IsUnfinished(current, slot);
+        row.found = settings::IsFound(current, slot);
         const banks::BankState &state = scans[slot];
         row.scanned = state.scanned;
         row.erased = state.erased;
@@ -145,12 +149,11 @@ void Notice(bool good, const std::string &question, const std::string &detail)
 // --- Questions (answered in Answer, below)
 
 enum class Pending : uint8_t {
-    NONE, WRITE, COPY, ERASE, VERIFY, GUARD, REPLACE_SETTINGS, REPLACE_FOR_CHANGE,
+    NONE, VERIFY, GUARD, REPLACE_SETTINGS, REPLACE_FOR_CHANGE,
     EEPROM_STORE, EEPROM_REPLACE, EEPROM_RESTORE, EEPROM_REMOVE, EEPROM_TO_DISK,
 };
 Pending pending = Pending::NONE;  // what the CONFIRM question is about
-uint8_t pendingFrom = 0, pendingTo = 0;
-std::string pendingPath;          // the file a WRITE writes
+uint8_t pendingSlot = 0;          // the bank of a VERIFY
 std::function<void(bank_change::Consent)> changeWithConsent;  // REPLACE_FOR_CHANGE: the bank change to run with the answer
 
 constexpr char UNFINISHED_HELP[] = "its last change did not finish: write it again or erase it";
@@ -167,6 +170,22 @@ void Ask(Pending what, const std::string &question, const std::string &detail, c
     view.warning = warning;
 }
 
+std::function<void(int)> choiceDone;  // what the CHOICE question's answer (its number) does
+
+// A question with its answers in a list, the first, which changes nothing, selected first; B gives it too. lines: shown one under the
+// other (a plan), or detail: one text.
+void Choice(const std::string &question, const std::string &detail, std::vector<std::string> lines, std::vector<std::string> answers,
+            const char *backLabel, std::function<void(int)> done)
+{
+    view.mode = screen::Mode::CHOICE;
+    view.question = question;
+    view.detail = detail;
+    view.lines = std::move(lines);
+    view.answers = std::move(answers);
+    view.answer = 0;
+    view.backLabel = backLabel;
+    choiceDone = std::move(done);
+}
 
 // Saves current. replaceForeign: the owner agreed to replace another firmware's data in the settings slots (a Xenium).
 // What a slot holds, for the SETTINGS tab.
@@ -298,106 +317,316 @@ void Boot(uint8_t slot)
 
 // --- The tools
 
-// Before a bank is changed (decision 62): a settings save that marks it not finished and turns auto-boot off when it pointed
-// there, so a power cut in the middle never leaves a half-written bank that boots by itself. False: the bank must not be
-// touched (a notice says why), or the owner is asked first about another firmware's data in the settings, and redo then
-// runs the change again with the answer.
-bool BeginChange(uint8_t slot, bank_change::Consent consent, bank_change::Begun *begun, std::function<void(bank_change::Consent)> redo)
+// A change of the banks: adding a BIOS, replacing, copying or erasing one. It is planned (src/bankplan), shown once with everything that is
+// lost, and carried out in steps that a power cut cannot turn into a broken bank that looks good.
+struct Job {
+    bankplan::Purpose purpose = bankplan::Purpose::ADD;
+    uint8_t from = 0;                 // the bank replaced, copied or erased
+    std::string path;                 // the file of an ADD or a REPLACE
+    bankplan::NewImage image;
+    std::vector<uint8_t> removed;     // the images the owner gives up
+    bankplan::State state;
+    bankplan::Plan plan;
+};
+Job job;
+
+bankplan::Sha256 HashImage(const uint8_t *data, size_t size)
 {
-    chip::Result r = bank_change::Begin(*device, &current, slot, consent, begun);
-    std::printf("OMOS: bank %u: before the change: %s, %s%s\n", slot, chip::ResultName(r), begun->marked ? "marked not finished" : "not marked",
-                begun->marked && begun->autoBoot ? ", auto-boot off until it is done" : "");
-    if (r == chip::Result::OK) {
-        settings::Loaded loaded;
-        if (begun->marked && settings::Load(*device, &loaded) == chip::Result::OK)
-            ShowLoaded(loaded);
-        return true;
+    return banks::Sha256(std::span(data, size));
+}
+
+std::string SlotList(const std::vector<uint8_t> &slots)
+{
+    std::string text;
+    for (uint8_t slot : slots)
+        text += (text.empty() ? "" : ", ") + std::to_string(slot);
+    return text.empty() ? "none" : text;
+}
+
+void EndJob()
+{
+    job = Job{};
+}
+
+// What happened to a job that stopped in step, for the notice.
+void JobFailed(const bankplan::Report &report)
+{
+    const bankplan::Plan &plan = job.plan;
+    std::string why = chip::ResultName(report.result);
+    bool erase = job.purpose == bankplan::Purpose::ERASE;
+    const char *title = job.purpose == bankplan::Purpose::COPY ? "Copy failed" : erase ? "Erase failed" : "Write failed";
+    std::string from = "slot " + std::to_string(plan.moveFrom), to = "slot " + std::to_string(plan.moveTo);
+    switch (report.step) {
+    case bankplan::Step::CHECK:
+        Notice(false, "Nothing was changed", report.sourceDamaged ? "the image in " + from + " differs from its record: it is damaged, so omos does not move it" : why);
+        return;
+    case bankplan::Step::FIRST_SAVE:
+        if (report.result == chip::Result::NEWER_SETTINGS)
+            Notice(false, "Nothing was changed", NEWER_SETTINGS_HELP);
+        else if (report.result == chip::Result::FOREIGN_DATA || report.result == chip::Result::BACKUP_CONFLICT || report.result == chip::Result::NOT_QUALIFIED)
+            Notice(false, "Nothing was changed", (plan.needsSettings ? "this change needs its steps saved in the settings: "
+                                                                     : "this is the auto-boot bank, and auto-boot cannot be turned off first: ") + why);
+        else
+            Notice(false, "Nothing was changed", "the settings could not be saved first: " + why);
+        return;
+    case bankplan::Step::MOVE:
+    case bankplan::Step::SWITCH:
+        Notice(false, "The image was not moved", why + ". it is still in " + from + ". " + to + " is not finished: write it again or erase it");
+        return;
+    default:
+        Notice(false, title, why + ". write the bank again or erase it" + (report.moved ? ". the moved image is in " + to : ""));
+        return;
     }
-    BuildRows();
-    if (r == chip::Result::FOREIGN_DATA && consent == bank_change::Consent::ASK) {
-        changeWithConsent = std::move(redo);
+}
+
+void JobDone(const bankplan::Report &report)
+{
+    const bankplan::Plan &plan = job.plan;
+    std::string detail;
+    const char *title = "Written and checked";
+    if (job.purpose == bankplan::Purpose::ERASE) {
+        title = "Bank erased";
+        detail = "it reads as empty";
+    } else if (job.purpose == bankplan::Purpose::COPY) {
+        title = "Copied and checked";
+        detail = "slot " + std::to_string(plan.target) + " now holds slot " + std::to_string(job.from) + "'s image";
+    } else {
+        detail = "slot " + std::to_string(plan.target) + " now holds " + job.image.name;
+    }
+    if (report.moved)
+        detail += ", and the moved image is in slot " + std::to_string(plan.moveTo);
+    if (report.unsaved)
+        detail += ". the settings were not saved: names hold until the restart";
+    Notice(true, title, detail);
+}
+
+// Runs job.plan. consent: what the owner said about another firmware's data in the settings, once asked.
+void RunJob(bank_change::Consent consent)
+{
+    const bankplan::Plan &plan = job.plan;
+    bool erase = job.purpose == bankplan::Purpose::ERASE, copy = job.purpose == bankplan::Purpose::COPY;
+    view.mode = screen::Mode::WORKING;
+    device->SetLed(chip::Led::AMBER);
+    banks::Progress draw = MakeProgress(erase ? "ERASING" : copy ? "COPYING" : "WRITING");
+    bankplan::Step shown = bankplan::Step::CHECK;
+    bankplan::Report report = bankplan::Run(*device, &current, plan, erase ? nullptr : &job.image, consent, HashImage,
+                                            [&](bankplan::Step step, const char *what, uint32_t done, uint32_t total) {
+        if (step != shown) {
+            shown = step;
+            std::printf("OMOS: step: %s\n", bankplan::StepName(step));
+            view.workTitle = step == bankplan::Step::MOVE ? "MOVING SLOT " + std::to_string(plan.moveFrom) + " TO SLOT " + std::to_string(plan.moveTo)
+                             : erase                      ? "ERASING SLOT " + std::to_string(job.from)
+                             : step == bankplan::Step::ERASE ? "MAKING ROOM"
+                                                             : (copy ? "COPYING INTO SLOT " : "WRITING SLOT ") + std::to_string(plan.target);
+        }
+        draw(what, done, total);
+    });
+    device->SetLed(chip::Led::BLUE);
+    if (report.step == bankplan::Step::FIRST_SAVE && report.result == chip::Result::FOREIGN_DATA && consent == bank_change::Consent::ASK) {
+        BuildRows();
+        changeWithConsent = RunJob;
         Ask(Pending::REPLACE_FOR_CHANGE, "Replace another firmware's settings?",
             "omos keeps track of a bank being changed in its settings, where another firmware's data is now: omos replaces it and does not import it");
-        return false;
+        return;
     }
-    if (r == chip::Result::NEWER_SETTINGS)
-        Notice(false, "Nothing was changed", NEWER_SETTINGS_HELP);
-    else if (r == chip::Result::FOREIGN_DATA || r == chip::Result::BACKUP_CONFLICT || r == chip::Result::NOT_QUALIFIED)
-        Notice(false, "Nothing was changed", std::string("this is the auto-boot bank, and auto-boot cannot be turned off first: ") + chip::ResultName(r));
+    if (report.step != bankplan::Step::CHECK) {
+        const bank_change::Begun &begun = report.begun;
+        std::string first = plan.moveTo != 0 ? std::to_string(plan.moveTo) : SlotList(plan.changed);
+        std::printf("OMOS: bank %s: before the change: %s, %s%s\n", first.c_str(), chip::ResultName(begun.marked ? chip::Result::OK : report.step == bankplan::Step::FIRST_SAVE ? report.result : begun.save),
+                    begun.marked ? "marked not finished" : "not marked", begun.marked && begun.autoBoot ? ", auto-boot off until it is done" : "");
+    }
+    if (report.moved)
+        std::printf("OMOS: moved %u -> %u\n", plan.moveFrom, plan.moveTo);
+    // The change itself went well once the last save is reached.
+    chip::Result change = report.step == bankplan::Step::LAST_SAVE || report.step == bankplan::Step::DONE ? chip::Result::OK : report.result;
+    if (report.step != bankplan::Step::CHECK && report.step != bankplan::Step::FIRST_SAVE) {
+        char hex[17];
+        banks::FormatHash(report.sha256.data(), 8, hex);
+        if (erase)
+            std::printf("OMOS: erase %u: %s\n", job.from, chip::ResultName(change));
+        else if (copy)
+            std::printf("OMOS: copy %u -> %u: %s sha256 %s\n", job.from, plan.target, chip::ResultName(change), hex);
+        else
+            std::printf("OMOS: write %u from %s: %s sha256 %s\n", plan.target, job.path.c_str(), chip::ResultName(change), hex);
+    } else {
+        std::printf("OMOS: plan stopped at the %s: %s%s\n", bankplan::StepName(report.step), chip::ResultName(report.result),
+                    report.sourceDamaged ? " (the image to move differs from its record)" : "");
+    }
+    const char *kind = erase ? "erase" : copy ? "copy" : "write";
+    if (change == chip::Result::OK)
+        std::printf("OMOS: settings saved (%s): %s, sequence %lu, layout %u, default %u\n", kind, chip::ResultName(report.result),
+                    static_cast<unsigned long>(current.sequence), current.layout, current.defaultSlot);
+    // What was known of the banks that changed, or that share flash with one that did, is out of date.
+    for (const chip::Slot &s : device->Slots()) {
+        auto touches = [&](uint8_t slot) {
+            const chip::Slot *other = slot != 0 ? device->FindSlot(slot) : nullptr;
+            return other != nullptr && s.offset < other->offset + other->size && other->offset < s.offset + s.size;
+        };
+        bool stale = touches(plan.target) || touches(plan.moveTo);
+        for (uint8_t slot : plan.changed)
+            stale = stale || touches(slot);
+        if (stale && s.id < scans.size())
+            scans[s.id] = banks::BankState{};
+    }
+    settings::Loaded loaded;
+    if (settings::Load(*device, &loaded) == chip::Result::OK)
+        ShowLoaded(loaded);
+    if (report.unsaved)
+        view.settingsSource = "UNSAVED";
+    BuildRows();
+    if (change != chip::Result::OK)
+        JobFailed(report);
+    else if (report.step == bankplan::Step::LAST_SAVE || (report.unsaved && consent != bank_change::Consent::WITHOUT_MARK && report.result != chip::Result::NOT_QUALIFIED))
+        Notice(false, "Settings not saved", chip::ResultName(report.result));
     else
-        Notice(false, "Nothing was changed", std::string("the settings could not be saved first: ") + chip::ResultName(r));
-    return false;
+        JobDone(report);
+    EndJob();
 }
 
-// Saves what a finished change recorded in current. With another firmware's settings kept (the owner's answer before the
-// change), it is not asked again: the names hold until the console restarts.
-bool SaveChange(const char *why, bank_change::Consent consent)
+// Shows job.plan in words and asks, NO first. back: where NO goes.
+void AskPlan(screen::Mode back)
 {
-    if (consent != bank_change::Consent::WITHOUT_MARK)
-        return SaveSettings(why, consent == bank_change::Consent::REPLACE);
-    std::printf("OMOS: settings not saved (%s): another firmware's data is kept\n", why);
-    view.settingsSource = "UNSAVED";
-    return true;
+    std::string name = job.purpose == bankplan::Purpose::ERASE ? "" : job.image.name;
+    uint32_t size = job.purpose == bankplan::Purpose::ERASE ? job.state.Find(job.from)->size : static_cast<uint32_t>(job.image.bytes.size());
+    bankplan::Text text = bankplan::Describe(job.state, job.plan, job.purpose, name, size, job.from);
+    std::printf("OMOS: plan: %s\n", text.question.c_str());
+    for (const std::string &line : text.lines)
+        std::printf("OMOS: plan: %s\n", line.c_str());
+    Choice(text.question, "", text.lines, {"NO, CHANGE NOTHING", text.yes}, "NO", [back](int answer) {
+        std::printf("OMOS: plan: %s\n", answer == 0 ? "no, nothing changed" : "yes");
+        if (answer != 0) {
+            RunJob(bank_change::Consent::ASK);
+            return;
+        }
+        EndJob();
+        view.mode = back;
+    });
 }
 
-// A change that failed: the bank keeps its mark, or without one loses its recorded hash.
-void ChangeFailed(uint8_t slot, const bank_change::Begun &begun, bank_change::Consent consent, const char *title, chip::Result r)
+// What the banks hold now, for a plan; a notice when they cannot be read.
+bool ReadBanks()
 {
-    if (!begun.marked) {
-        settings::RecordHash(&current, slot, nullptr);
-        SaveChange("change failed", consent);
+    chip::Result r = bankplan::ReadState(*device, current, &job.state);
+    if (r != chip::Result::OK)
+        Notice(false, "The banks could not be read", chip::ResultName(r));
+    return r == chip::Result::OK;
+}
+
+// The list of images to remove, and how much is still needed.
+void ShowPicks()
+{
+    view.picks.clear();
+    for (uint8_t slot : bankplan::Removable(job.state)) {
+        const bankplan::Bank *bank = job.state.Find(slot);
+        screen::PickRow row;
+        row.slot = slot;
+        row.size = bank->size;
+        row.name = settings::NameOf(current, slot);
+        row.isDefault = current.defaultSlot == slot;
+        row.picked = std::find(job.removed.begin(), job.removed.end(), slot) != job.removed.end();
+        view.picks.push_back(row);
     }
-    Notice(false, title, std::string(chip::ResultName(r)) + ". write the bank again or erase it");
-    BuildRows();
+    view.pickNote = job.plan.Ready() ? "ENOUGH ROOM: START SHOWS THE PLAN" : bankplan::WhyNot(job.state, job.plan);
+    view.pickReady = job.plan.Ready();
 }
 
-void DoCopy(uint8_t from, uint8_t to, bank_change::Consent consent = bank_change::Consent::ASK)
+void PlanJob()
 {
-    bank_change::Begun begun;
-    std::string name = settings::NameOf(current, from);
-    if (!BeginChange(to, consent, &begun, [from, to](bank_change::Consent answer) { DoCopy(from, to, answer); }))
+    uint8_t replace = job.purpose == bankplan::Purpose::REPLACE ? job.from : 0;
+    job.plan = bankplan::MakePlan(*device, job.state, {static_cast<uint32_t>(job.image.bytes.size()), job.removed, replace, 0});
+}
+
+// The image is read: its plan, or the images to pick from when there is not enough room.
+void PlaceImage()
+{
+    if (job.purpose == bankplan::Purpose::REPLACE)
+        job.removed = {job.from};
+    PlanJob();
+    if (!job.plan.Ready()) {
+        std::vector<uint8_t> all;
+        uint8_t replace = job.purpose == bankplan::Purpose::REPLACE ? job.from : 0;
+        if (bankplan::OnlyChoice(*device, job.state, {static_cast<uint32_t>(job.image.bytes.size()), job.removed, replace, 0}, &all)) {
+            job.removed = all;
+            PlanJob();
+        }
+    }
+    if (job.plan.Ready()) {
+        AskPlan(screen::Mode::BROWSE);
         return;
+    }
+    ShowPicks();
+    view.pick = 0;
+    view.pickTitle = "Not enough room for " + job.image.name + " (" + bankplan::SizeText(job.image.bytes.size()) + ")";
+    view.mode = screen::Mode::PICK;
+    std::printf("OMOS: pick what to remove: slots %s: %s\n", SlotList(bankplan::Removable(job.state)).c_str(), view.pickNote.c_str());
+}
+
+void PickPress(Button button)
+{
+    int count = static_cast<int>(view.picks.size());
+    switch (button) {
+    case Button::DPAD_UP: view.pick = (view.pick + count - 1) % count; break;
+    case Button::DPAD_DOWN: view.pick = (view.pick + 1) % count; break;
+    case Button::A: {
+        uint8_t slot = view.picks[static_cast<size_t>(view.pick)].slot;
+        if (job.purpose == bankplan::Purpose::REPLACE && slot == job.from)
+            break;  // the image being replaced goes in any case
+        if (std::erase(job.removed, slot) == 0)
+            job.removed.push_back(slot);
+        PlanJob();
+        ShowPicks();
+        std::printf("OMOS: picked: slots %s: %s\n", SlotList(job.removed).c_str(), view.pickNote.c_str());
+        break;
+    }
+    case Button::START:
+        if (job.plan.Ready())
+            AskPlan(screen::Mode::BROWSE);
+        break;
+    case Button::B:
+    case Button::BACK:
+        std::printf("OMOS: pick: left, nothing changed\n");
+        EndJob();
+        view.mode = button == Button::B ? screen::Mode::BROWSE : screen::Mode::LIST;
+        break;
+    default: break;
+    }
+}
+
+void AskErase(uint8_t slot)
+{
+    EndJob();
+    job.purpose = bankplan::Purpose::ERASE;
+    job.from = slot;
+    if (!ReadBanks())
+        return;
+    job.plan = bankplan::MakeErasePlan(job.state, slot);
+    AskPlan(screen::Mode::LIST);
+}
+
+// COPY picks its place by the same rules as ADD, and never removes an image.
+void AskCopy(uint8_t slot)
+{
+    const chip::Slot *s = device->FindSlot(slot);
+    EndJob();
+    job.purpose = bankplan::Purpose::COPY;
+    job.from = slot;
+    if (!ReadBanks())
+        return;
+    job.plan = bankplan::MakePlan(*device, job.state, {s->size, {}, 0, slot});
+    if (!job.plan.Ready()) {
+        std::printf("OMOS: copy: no room for slot %u (%lu bytes)\n", slot, static_cast<unsigned long>(s->size));
+        Notice(false, "No room for a copy", "a copy needs " + bankplan::SizeText(s->size) + " of free space in one place. erase a bank first: a copy never removes an image");
+        return;
+    }
     view.mode = screen::Mode::WORKING;
-    device->SetLed(chip::Led::AMBER);
-    std::array<uint8_t, 32> sha{};
-    chip::Result r = banks::Copy(*device, from, to, &sha, MakeProgress("COPYING"));
-    device->SetLed(chip::Led::BLUE);
-    char hex[17];
-    banks::FormatHash(sha.data(), 8, hex);
-    std::printf("OMOS: copy %u -> %u: %s sha256 %s\n", from, to, chip::ResultName(r), hex);
-    scans[to] = banks::BankState{};
+    banks::Progress progress = MakeProgress("READING THE BANK");
+    job.image.name = settings::NameOf(current, slot);
+    chip::Result r = banks::ReadImage(*device, slot, &job.image.bytes, progress);
     if (r != chip::Result::OK) {
-        ChangeFailed(to, begun, consent, "Copy failed", r);
+        Notice(false, "The bank could not be read", chip::ResultName(r));
         return;
     }
-    bank_change::RecordWritten(&current, to, name.c_str(), sha.data(), begun);
-    if (SaveChange("copy", consent)) {
-        char detail[64];
-        std::snprintf(detail, sizeof(detail), "slot %u now holds slot %u's image", to, from);
-        Notice(true, "Copied and checked", detail);
-    }
-    BuildRows();
-}
-
-void DoErase(uint8_t slot, bank_change::Consent consent = bank_change::Consent::ASK)
-{
-    bank_change::Begun begun;
-    if (!BeginChange(slot, consent, &begun, [slot](bank_change::Consent answer) { DoErase(slot, answer); }))
-        return;
-    view.mode = screen::Mode::WORKING;
-    device->SetLed(chip::Led::AMBER);
-    chip::Result r = banks::Erase(*device, slot, MakeProgress("ERASING"));
-    device->SetLed(chip::Led::BLUE);
-    std::printf("OMOS: erase %u: %s\n", slot, chip::ResultName(r));
-    scans[slot] = banks::BankState{};
-    if (r != chip::Result::OK) {
-        ChangeFailed(slot, begun, consent, "Erase failed", r);
-        return;
-    }
-    bank_change::RecordErased(&current, slot);
-    if (SaveChange("erase", consent))
-        Notice(true, "Bank erased", "it reads as empty");
-    BuildRows();
+    AskPlan(screen::Mode::LIST);
 }
 
 void DoVerify(uint8_t slot)
@@ -434,36 +663,30 @@ void DoGuardCheck()
     Notice(refused == total && intact, refused == total && intact ? "Protected flash is safe" : "Guard check failed", detail);
 }
 
-// Reads the file at path and writes it into slot, then records its hash and names the bank after the file.
-void DoWrite(uint8_t slot, const std::string &path, bank_change::Consent consent = bank_change::Consent::ASK)
+// Whether the chip has a bank of size, and the sizes it takes, for the browser.
+bool HasBankOf(uint64_t size)
 {
-    const chip::Slot *s = device->FindSlot(slot);
+    for (const chip::Slot &s : device->Slots()) {
+        if (device->IsUserSlot(s.id) && s.size == size)
+            return true;
+    }
+    return false;
+}
+
+// Reads the whole file at path before anything is planned, so that a read error leaves the flash untouched, and places it.
+void PlaceFile(const std::string &path, uint64_t size)
+{
     view.mode = screen::Mode::WORKING;
-    view.workTitle = "WRITING";
-    view.workStep = "READING THE FILE";
+    view.workTitle = "READING THE FILE";
+    view.workStep = "";
     view.workFraction = 0;
     screen::Draw(view);
-    std::vector<uint8_t> image;
+    job.path = path;
+    job.removed.clear();
     std::string error;
-    if (!files::Read(path, s->size, &image, &error) || image.size() != s->size) {
-        std::printf("OMOS: write %u from %s: not read (%s, %zu bytes)\n", slot, path.c_str(), error.c_str(), image.size());
+    if (!files::Read(path, static_cast<uint32_t>(size), &job.image.bytes, &error) || job.image.bytes.size() != size) {
+        std::printf("OMOS: %s: not read (%s, %zu bytes)\n", path.c_str(), error.c_str(), job.image.bytes.size());
         Notice(false, "The file could not be read", error.empty() ? "its size changed" : error);
-        return;
-    }
-    bank_change::Begun begun;
-    if (!BeginChange(slot, consent, &begun, [slot, path](bank_change::Consent answer) { DoWrite(slot, path, answer); }))
-        return;
-    view.mode = screen::Mode::WORKING;
-    device->SetLed(chip::Led::AMBER);
-    std::array<uint8_t, 32> sha{};
-    chip::Result r = banks::Write(*device, slot, image, &sha, MakeProgress("WRITING"));
-    device->SetLed(chip::Led::BLUE);
-    char hex[17];
-    banks::FormatHash(sha.data(), 8, hex);
-    std::printf("OMOS: write %u from %s: %s sha256 %s\n", slot, path.c_str(), chip::ResultName(r), hex);
-    scans[slot] = banks::BankState{};
-    if (r != chip::Result::OK) {
-        ChangeFailed(slot, begun, consent, "Write failed", r);
         return;
     }
     // The bank takes the file's name, without its folder and extension.
@@ -471,25 +694,9 @@ void DoWrite(uint8_t slot, const std::string &path, bank_change::Consent consent
     if (size_t dot = name.rfind('.'); dot != std::string::npos && dot > 0)
         name.resize(dot);
     name.resize(std::min(name.size(), static_cast<size_t>(settings::NAME_LENGTH)));
-    bank_change::RecordWritten(&current, slot, name.c_str(), sha.data(), begun);
-    if (SaveChange("write", consent)) {
-        char detail[64];
-        std::snprintf(detail, sizeof(detail), "slot %u now holds %s", slot, name.c_str());
-        Notice(true, "Written and checked", detail);
-    }
-    BuildRows();
-}
-
-// The banks of the same size as from, shown by the layout, other than from.
-std::vector<uint8_t> CopyTargets(uint8_t from)
-{
-    std::vector<uint8_t> out;
-    const chip::Slot *source = device->FindSlot(from);
-    for (const screen::Row &row : view.rows) {
-        if (!row.tsop && row.slot != from && row.size == source->size)
-            out.push_back(row.slot);
-    }
-    return out;
+    job.image.name = name;
+    if (ReadBanks())
+        PlaceImage();
 }
 
 // --- The EEPROM backup in the modchip (OMOS EEPROM backup design v2, 3.1-3.3; only in builds that save
@@ -745,10 +952,7 @@ void Answer(bool yes)
     if (!yes)
         return;
     switch (what) {
-    case Pending::WRITE: DoWrite(pendingFrom, pendingPath); break;
-    case Pending::COPY: DoCopy(pendingFrom, pendingTo); break;
-    case Pending::ERASE: DoErase(pendingFrom); break;
-    case Pending::VERIFY: DoVerify(pendingFrom); break;
+    case Pending::VERIFY: DoVerify(pendingSlot); break;
     case Pending::GUARD: DoGuardCheck(); break;
     case Pending::REPLACE_SETTINGS:
         std::printf("OMOS: settings: the owner agreed to replace another firmware's data\n");
@@ -767,22 +971,9 @@ void Answer(bool yes)
 
 // --- The file browser
 
-std::string SizeText(uint64_t size)
-{
-    char text[24];
-    if (size >= 0x100000 && size % 0x100000 == 0)
-        std::snprintf(text, sizeof(text), "%llu MB", static_cast<unsigned long long>(size >> 20));
-    else if (size >= 0x400 && size % 0x400 == 0)
-        std::snprintf(text, sizeof(text), "%llu KB", static_cast<unsigned long long>(size >> 10));
-    else
-        std::snprintf(text, sizeof(text), "%llu BYTES", static_cast<unsigned long long>(size));
-    return text;
-}
-
 // Lists browsePlace again into the view, keeping the selection on the same name when it is still there.
 void LoadPlace(const std::string &select = "")
 {
-    const chip::Slot *s = device->FindSlot(pendingFrom);
     std::string error;
     bool listed = files::List(browsePlace, &browseItems, &error);
     view.browseRows.clear();
@@ -792,9 +983,9 @@ void LoadPlace(const std::string &select = "")
         screen::BrowseRow row;
         bool source = browsePlace.empty();
         row.label = item.folder && !source ? item.label + "\\" : item.label;
-        row.detail = source ? "" : item.folder ? "FOLDER" : SizeText(item.size);
+        row.detail = source ? "" : item.folder ? "FOLDER" : bankplan::SizeText(item.size);
         row.folder = item.folder;
-        row.fits = !item.folder && item.size == s->size;
+        row.fits = !item.folder && HasBankOf(item.size);
         if (item.name == select)
             view.browseSelected = static_cast<int>(i);
         view.browseRows.push_back(row);
@@ -813,14 +1004,15 @@ void LoadPlace(const std::string &select = "")
     lastSourceScan = Clock::now();
 }
 
-void OpenBrowser(uint8_t slot)
+// For ADD A BIOS, or with replace, REPLACE THIS BIOS: the file's size decides the bank.
+uint8_t browseReplace = 0;
+
+void OpenBrowser(uint8_t replace)
 {
-    const chip::Slot *s = device->FindSlot(slot);
     files::Start();
-    pendingFrom = slot;
-    char title[48];
-    std::snprintf(title, sizeof(title), "Write into slot %u: a %s file", slot, SizeText(s->size).c_str());
-    view.browseTitle = title;
+    browseReplace = replace;
+    view.browseTitle = (replace != 0 ? "Replace slot " + std::to_string(replace) : std::string("Add a BIOS")) +
+                       (view.aladdin ? ": a 256 KB file" : ": a 256 KB, 512 KB or 1 MB file");
     if (!browsePlace.empty()) {
         std::vector<files::Item> ignored;
         std::string error;
@@ -856,17 +1048,17 @@ void BrowsePress(Button button)
                         view.browseNote.c_str());
             break;
         }
-        const chip::Slot *s = device->FindSlot(pendingFrom);
-        if (item.size != s->size) {
-            std::printf("OMOS: write %u: %s is %llu bytes, the bank %lu\n", pendingFrom, path.c_str(), static_cast<unsigned long long>(item.size),
-                        static_cast<unsigned long>(s->size));
-            view.browseNote = "this file is " + SizeText(item.size) + ": slot " + std::to_string(pendingFrom) + " needs " + SizeText(s->size);
+        if (!HasBankOf(item.size)) {
+            std::printf("OMOS: add: %s is %llu bytes: no bank of this size\n", path.c_str(), static_cast<unsigned long long>(item.size));
+            view.browseNote = "this file is " + bankplan::SizeText(item.size) +
+                              (view.aladdin ? ": the 1 MB Aladdin has one 256 KB bank" : ": a bank takes 256 KB, 512 KB or 1 MB");
             break;
         }
-        pendingPath = path;
-        char question[64];
-        std::snprintf(question, sizeof(question), "Write %s into slot %u?", item.name.c_str(), pendingFrom);
-        Ask(Pending::WRITE, question, "everything in this bank is replaced");
+        view.browseNote.clear();
+        EndJob();
+        job.purpose = browseReplace != 0 ? bankplan::Purpose::REPLACE : bankplan::Purpose::ADD;
+        job.from = browseReplace;
+        PlaceFile(path, item.size);
         break;
     }
     case Button::B:
@@ -884,38 +1076,38 @@ void BrowsePress(Button button)
     }
 }
 
+// The tools that make sense on the selected row: ADD A BIOS from any row; COPY and REPLACE only for a whole image. The 1 MB Aladdin has one
+// user bank, so nothing to copy to.
+void ListTools()
+{
+    const screen::Row &row = Selected();
+    bool image = !row.tsop && row.scanned && !row.erased && !row.unfinished;
+    view.tools = {screen::TOOL_ADD};
+    if (image)
+        view.tools.push_back(screen::TOOL_REPLACE);
+    if (image && !view.aladdin)
+        view.tools.push_back(screen::TOOL_COPY);
+    if (!row.tsop) {
+        view.tools.push_back(screen::TOOL_ERASE);
+        view.tools.push_back(screen::TOOL_VERIFY);
+    }
+    view.tools.push_back(screen::TOOL_GUARD);
+}
+
 void OpenTool(int tool)
 {
     uint8_t slot = Selected().slot;
     char text[80];
-    if ((tool == screen::TOOL_WRITE || tool == screen::TOOL_COPY || tool == screen::TOOL_ERASE) && KeepsNewer(screen::ToolName(tool)))
+    bool changes = tool != screen::TOOL_VERIFY && tool != screen::TOOL_GUARD;
+    if (changes && KeepsNewer(screen::ToolName(tool)))
         return;
     switch (tool) {
-    case screen::TOOL_WRITE:
-        OpenBrowser(slot);
-        return;
-    case screen::TOOL_COPY:
-        if (Selected().unfinished) {
-            std::printf("OMOS: copy slot %u refused: not finished\n", slot);
-            Notice(false, "This bank is not finished", UNFINISHED_HELP);
-            return;
-        }
-        view.targets = CopyTargets(slot);
-        if (view.targets.empty()) {
-            std::printf("OMOS: copy: nowhere to copy slot %u (no other bank of its size)\n", slot);
-            Notice(false, "Nowhere to copy to", "no other bank of this size is shown");
-            return;
-        }
-        view.target = 0;
-        view.mode = screen::Mode::PICK_TARGET;
-        return;
-    case screen::TOOL_ERASE:
-        pendingFrom = slot;
-        std::snprintf(text, sizeof(text), "Erase slot %u?", slot);
-        Ask(Pending::ERASE, text, "everything in this bank is lost");
-        return;
+    case screen::TOOL_ADD: OpenBrowser(0); return;
+    case screen::TOOL_REPLACE: OpenBrowser(slot); return;
+    case screen::TOOL_COPY: AskCopy(slot); return;
+    case screen::TOOL_ERASE: AskErase(slot); return;
     case screen::TOOL_VERIFY:
-        pendingFrom = slot;
+        pendingSlot = slot;
         std::snprintf(text, sizeof(text), "Verify slot %u?", slot);
         Ask(Pending::VERIFY, text, "reads the bank and checks it against its record");
         return;
@@ -940,7 +1132,7 @@ void OpenKeyboard()
 void SaveName()
 {
     uint8_t slot = Selected().slot;
-    settings::SetName(&current, slot, view.editText.c_str());
+    settings::Rename(&current, slot, view.editText.c_str());
     std::printf("OMOS: rename %u: \"%s\"\n", slot, settings::NameOf(current, slot));
     view.mode = screen::Mode::LIST;
     SaveSettings("rename");
@@ -987,21 +1179,32 @@ void KeyboardPress(Button button)
 // --- The settings of a newer OMOS (decision 63)
 
 // The owner's choice at every start with such settings on the chip: keep them (the first answer), or, asked again, reset them.
-enum class NewerStep : uint8_t { KEEP_OR_RESET, SURE };
-NewerStep newerStep = NewerStep::KEEP_OR_RESET;
-
-void Choice(const std::string &question, const std::string &detail, std::vector<std::string> answers)
+void KeepNewer()
 {
-    view.mode = screen::Mode::CHOICE;
-    view.question = question;
-    view.detail = detail;
-    view.answers = std::move(answers);
-    view.answer = 0;
+    std::printf("OMOS: settings: the newer OMOS's settings are kept\n");
+}
+
+void ResetNewer();
+
+void AskNewerReset()
+{
+    std::printf("OMOS: settings: reset: asking again\n");
+    std::vector<std::string> lines = {"LOST: BANK NAMES, AUTO-BOOT AND ALL OTHER SETTINGS.",
+                                      "EVERY BANK EXCEPT TSOP LEAVES THE LIST. ITS SPACE WILL BE REUSED FOR NEW IMAGES; NOTHING IS ERASED UNTIL THEN."};
+    if (chipSettings.newerBackup == settings::NewerBackup::UNKNOWN)
+        lines.push_back("AN EEPROM BACKUP IN THEM CANNOT BE READ BY THIS OMOS AND IS LOST: SAVE THE EEPROM TO THE HARD DISK FIRST (EEPROM TAB, X).");
+    else if (chipSettings.newerBackup == settings::NewerBackup::READABLE)
+        lines.push_back("THE EEPROM BACKUP STORED IN THE SETTINGS IS KEPT.");
+    Choice("Reset the settings?", "", std::move(lines), {"NO, KEEP THEM", "YES, RESET THE SETTINGS"}, "KEEP", [](int answer) {
+        if (answer == 0)
+            KeepNewer();
+        else
+            ResetNewer();
+    });
 }
 
 void AskNewer()
 {
-    newerStep = NewerStep::KEEP_OR_RESET;
     std::string by = chipSettings.newerWriter[0] ? std::string("omos ") + chipSettings.newerWriter.data()
                                                  : "a newer omos (settings format " + std::to_string(std::max(chipSettings.newerA, chipSettings.newerB)) + ")";
     std::printf("OMOS: settings: saved by %s: asking\n", by.c_str());
@@ -1011,20 +1214,12 @@ void AskNewer()
     Choice("Settings from a newer OMOS",
            "the settings on this chip were saved by " + by + ". this is omos " + VERSION +
                ", which cannot read them. keep them: banks still boot, but no setting or bank can be changed here, and auto-boot is off.",
-           std::move(answers));
-}
-
-void AskNewerReset()
-{
-    newerStep = NewerStep::SURE;
-    std::printf("OMOS: settings: reset: asking again\n");
-    std::string lost = "this loses the bank names, auto-boot and every other setting.";
-    if (chipSettings.newerBackup == settings::NewerBackup::UNKNOWN)
-        lost += " an eeprom backup in them cannot be read by this omos and is lost: first save this console's eeprom to the hard disk (eeprom tab, x).";
-    else if (chipSettings.newerBackup == settings::NewerBackup::READABLE)
-        lost += " the eeprom backup stored in them is kept.";
-    lost += device->SettingsEnvelope() ? " no bank is erased, but a 512 kb or 1 mb bank then shows as 256 kb pieces." : " the bank is not erased.";
-    Choice("Reset the settings?", lost, {"NO, KEEP THEM", "YES, RESET THE SETTINGS"});
+           {}, std::move(answers), "KEEP", [](int answer) {
+        if (answer == 0)
+            KeepNewer();
+        else
+            AskNewerReset();
+    });
 }
 
 void ResetNewer()
@@ -1037,7 +1232,7 @@ void ResetNewer()
     BuildRows();
     view.status.clear();
     if (r == chip::Result::OK)
-        Notice(true, "Settings reset", "no bank was erased");
+        Notice(true, "Settings reset", "only tsop is listed now. no bank was erased: add a bios to use the space");
     else
         Notice(false, "The settings were not reset", chip::ResultName(r));
 }
@@ -1054,12 +1249,7 @@ void ChoicePress(Button button)
     default: return;
     }
     view.mode = screen::Mode::LIST;
-    if (view.answer == 0)
-        std::printf("OMOS: settings: the newer OMOS's settings are kept\n");
-    else if (newerStep == NewerStep::KEEP_OR_RESET)
-        AskNewerReset();
-    else
-        ResetNewer();
+    std::exchange(choiceDone, nullptr)(view.answer);
 }
 
 // --- The list's buttons
@@ -1080,7 +1270,7 @@ void ListPress(Button button)
             std::printf("OMOS: boot slot %u refused: not finished\n", row.slot);
             Notice(false, "This bank is not finished", UNFINISHED_HELP);
         } else if (scans[row.slot].erased) {
-            Notice(false, "This bank is empty", "copy an image into it first");
+            Notice(false, "This bank is empty", "add a bios first (start)");
         } else {
             Boot(row.slot);
         }
@@ -1101,41 +1291,29 @@ void ListPress(Button button)
             BuildRows();
         }
         break;
-    case Button::START:
-        if (!row.tsop) {
-            view.tool = 0;
-            view.mode = screen::Mode::TOOLS;
-            std::string names;
-            for (int tool : view.tools)
-                names += std::string(names.empty() ? "" : ", ") + screen::ToolName(tool);
-            std::printf("OMOS: tools: %s\n", names.c_str());
-        }
+    case Button::START: {
+        ListTools();
+        view.tool = 0;
+        view.mode = screen::Mode::TOOLS;
+        std::string names;
+        for (int tool : view.tools)
+            names += std::string(names.empty() ? "" : ", ") + screen::ToolName(tool);
+        std::printf("OMOS: tools: %s\n", names.c_str());
         break;
+    }
     default: break;
     }
 }
 
 void MenuPress(Button button)
 {
-    bool tools = view.mode == screen::Mode::TOOLS;
-    int &selected = tools ? view.tool : view.target;
-    int count = static_cast<int>(tools ? view.tools.size() : view.targets.size());
+    int count = static_cast<int>(view.tools.size());
     switch (button) {
-    case Button::DPAD_UP: selected = (selected + count - 1) % count; break;
-    case Button::DPAD_DOWN: selected = (selected + 1) % count; break;
+    case Button::DPAD_UP: view.tool = (view.tool + count - 1) % count; break;
+    case Button::DPAD_DOWN: view.tool = (view.tool + 1) % count; break;
     case Button::B:
-    case Button::BACK: view.mode = tools ? screen::Mode::LIST : screen::Mode::TOOLS; break;
-    case Button::A:
-        if (tools) {
-            OpenTool(view.tools[static_cast<size_t>(view.tool)]);
-        } else {
-            pendingFrom = Selected().slot;
-            pendingTo = view.targets[static_cast<size_t>(view.target)];
-            char question[48];
-            std::snprintf(question, sizeof(question), "Copy slot %u into slot %u?", pendingFrom, pendingTo);
-            Ask(Pending::COPY, question, "everything in the target bank is replaced");
-        }
-        break;
+    case Button::BACK: view.mode = screen::Mode::LIST; break;
+    case Button::A: OpenTool(view.tools[static_cast<size_t>(view.tool)]); break;
     default: break;
     }
 }
@@ -1295,17 +1473,13 @@ void Press(Button button)
 {
     switch (view.mode) {
     case screen::Mode::LIST: ListLevelPress(button, true); break;
-    case screen::Mode::TOOLS:
-    case screen::Mode::PICK_TARGET: MenuPress(button); break;
+    case screen::Mode::TOOLS: MenuPress(button); break;
+    case screen::Mode::PICK: PickPress(button); break;
     case screen::Mode::BROWSE: BrowsePress(button); break;
     case screen::Mode::EEPROM_MENU: EepromMenuPress(button); break;
     case screen::Mode::CONFIRM:
-        if (button == Button::A || button == Button::B) {
-            bool write = pending == Pending::WRITE;
+        if (button == Button::A || button == Button::B)
             Answer(button == Button::A);
-            if (write && button == Button::B)
-                view.mode = screen::Mode::BROWSE;  // a write said no to goes back to the browser
-        }
         break;
     case screen::Mode::CHOICE: ChoicePress(button); break;
     case screen::Mode::NOTICE:
@@ -1368,12 +1542,6 @@ void StartDevice()
 {
     view.chipName = device->Name();
     view.aladdin = device->Kind() == chip::Kind::ALADDIN_1MB;
-    // The 1 MB Aladdin has one user bank, so nothing to copy to: its menu leaves COPY out (a 2 MB Aladdin, with more banks, would keep it).
-    view.tools.clear();
-    for (int tool = 0; tool < screen::TOOL_COUNT; tool++) {
-        if (tool != screen::TOOL_COPY || !view.aladdin)
-            view.tools.push_back(tool);
-    }
     chip::Status status = device->ReadStatus();
     view.bankRegister = status.bank;
     view.recoverySwitch = status.recoverySwitch;

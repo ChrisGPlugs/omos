@@ -301,7 +301,8 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
         } else {
             screen.Print("KEPT, THEY MAY NOT BE READ. RESET, OMOS STARTS FROM ITS DEFAULTS.");
         }
-        screen.Print("A RESET LOSES THE BANK NAMES, AUTO-BOOT AND EVERY OTHER SETTING. NO BANK IS ERASED.");
+        screen.Print("A RESET LOSES THE BANK NAMES, AUTO-BOOT AND ALL OTHER SETTINGS. EVERY BANK EXCEPT TSOP LEAVES THE LIST. ITS SPACE WILL BE REUSED FOR NEW "
+                     "IMAGES; NOTHING IS ERASED UNTIL THEN.");
         if (newer.newerBackup == settings::NewerBackup::UNKNOWN)
             screen.Print("AN EEPROM BACKUP IN THEM CANNOT BE READ BY THIS OMOS AND IS LOST: SAVE THE EEPROM TO THE HARD DISK FIRST (OMOS, EEPROM TAB).");
         else if (newer.newerBackup == settings::NewerBackup::READABLE)

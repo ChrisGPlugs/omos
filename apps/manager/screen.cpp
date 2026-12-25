@@ -239,7 +239,7 @@ void DrawBanks(ui::Panel &panel, const View &view)
             std::snprintf(head, sizeof(head), "SLOT %u  %s", row.slot, SizeText(row.size).c_str());
         ui::DrawText(x, y, head, selected ? PALE_GREEN : LIGHT_GREEN);
         float nameX = x + ui::MeasureText("SLOT 9  256 KB") + 12;
-        std::string name = row.tsop ? "CONSOLE FLASH (TSOP)" : row.name.empty() ? "(NO NAME)" : row.name;
+        std::string name = row.tsop ? "CONSOLE FLASH (TSOP)" : !row.name.empty() ? row.name : row.found && row.scanned && !row.erased ? "FOUND, NO RECORD" : "(NO NAME)";
         {
             ui::AsWrittenScope asWritten;  // bank names stay as the owner typed them
             ui::DrawText(nameX, y, ui::ShortenToWidth(name, place.x + place.w - nameX - badgeRoom - 6),
@@ -265,6 +265,8 @@ void DrawBanks(ui::Panel &panel, const View &view)
         ui::DrawText(x, y + LINE_H, ui::ShortenToWidth(detail, place.x + place.w - x - 4), detailColour);
     }
     ui::EndList(list);
+    if (view.rows.size() == 1 && !view.rows[0].isDefault)  // only TSOP: after a settings reset
+        ui::DrawCentredText(panel.x + panel.width / 2, panel.y + BANK_ROW_H + 40, "PRESS START TO ADD A BIOS", DIM_TEXT);
     if (!view.status.empty())
         ui::DrawText(panel.x, panel.bottom - LINE_H + 2, ui::ShortenToWidth(view.status, panel.width), AMBER);
 }
@@ -502,16 +504,37 @@ void DrawKeyboard(const View &view)
     }
 }
 
-// CHOICE: the question, what it means, and its answers.
+// CHOICE: the question, what it means (one text, or a plan's lines), and its answers.
 void DrawChoice(const View &view)
 {
-    constexpr float ROW = 24, WIDTH = 560;
-    std::vector<std::string> text = ui::WrapToWidth(view.detail, WIDTH - 48);
+    constexpr float ROW = 24, WIDTH = 580, INDENT = 24;
+    struct Part {
+        std::string text;
+        float indent;
+    };
+    std::vector<Part> parts;
+    for (const std::string &line : ui::WrapToWidth(view.detail, WIDTH - 48))
+        parts.push_back({line, 0});
+    for (const std::string &line : view.lines) {  // a step's next lines stand under its text, not its number
+        bool step = line.size() > 3 && line[0] >= '0' && line[0] <= '9' && line[1] == ' ';
+        bool first = true;
+        for (const std::string &part : ui::WrapToWidth(line, WIDTH - 48 - INDENT)) {
+            parts.push_back({part, first || !step ? 0 : INDENT});
+            first = false;
+        }
+    }
+    if (view.detail.empty() && !parts.empty() && parts.front().text.empty())
+        parts.erase(parts.begin());
     float listHeight = ROW * static_cast<float>(view.answers.size());
-    ui::Panel panel = DrawBox(WIDTH, 82 + LINE_H * static_cast<float>(text.size()) + listHeight);
-    ui::DrawPanelHeading(panel, view.question);
-    for (const std::string &line : text) {
-        ui::DrawText(panel.x, panel.y, line, TEXT);
+    std::vector<std::string> title = ui::WrapToWidth(view.question, WIDTH - 48);
+    ui::Panel panel = DrawBox(WIDTH, 82 + LINE_H * static_cast<float>(parts.size() + (title.size() > 1 ? title.size() - 1 : 0)) + listHeight);
+    ui::DrawPanelHeading(panel, title.empty() ? "" : title[0]);
+    for (size_t i = 1; i < title.size(); i++) {
+        ui::DrawCentredText(panel.x + panel.width / 2, panel.y - 6, title[i], GREEN);
+        panel.y += LINE_H;
+    }
+    for (const Part &part : parts) {
+        ui::DrawText(panel.x + part.indent, panel.y, part.text, TEXT);
         panel.y += LINE_H;
     }
     panel.y += 10;
@@ -521,6 +544,42 @@ void DrawChoice(const View &view)
         ui::DrawText(row.x + 24, row.y + (ROW - 8) / 2, view.answers[static_cast<size_t>(i)], i == view.answer ? PALE_GREEN : TEXT);
     }
     ui::EndList(list);
+}
+
+// PICK: the images, a box to tick on each, and how much is still needed.
+void DrawPicks(const View &view)
+{
+    constexpr float ROW = 24, WIDTH = 580;
+    std::vector<std::string> note = ui::WrapToWidth(view.pickNote, WIDTH - 48);
+    float listHeight = ROW * static_cast<float>(view.picks.size());
+    ui::Panel panel = DrawBox(WIDTH, 100 + listHeight + LINE_H * static_cast<float>(note.size()));
+    ui::DrawPanelHeading(panel, ui::ShortenToWidth(view.pickTitle, panel.width));
+    ui::DrawText(panel.x, panel.y, "PICK THE IMAGES TO REMOVE. NOTHING IS CHANGED YET.", DIM_TEXT);
+    panel.y += LINE_H + 8;
+    ui::ListView list = ui::BeginList(Rect{panel.x, panel.y, panel.width, listHeight}, static_cast<int>(view.picks.size()), ROW, view.pick, state.menu);
+    for (int i = 0; i < static_cast<int>(view.picks.size()); i++) {
+        const PickRow &pick = view.picks[static_cast<size_t>(i)];
+        Rect row = ui::ListRow(list, i);
+        float y = row.y + (ROW - 8) / 2;
+        Colour colour = i == view.pick ? PALE_GREEN : TEXT;
+        char head[40];
+        std::snprintf(head, sizeof(head), "%s SLOT %u  %s", pick.picked ? "[X]" : "[ ]", pick.slot, SizeText(pick.size).c_str());
+        ui::DrawText(row.x + 24, y, head, pick.picked ? AMBER : colour);
+        float nameX = row.x + 24 + ui::MeasureText("[X] SLOT 9  256 KB") + 12;
+        float badgeRoom = pick.isDefault ? ui::MeasureBadge("AUTO") + 8 : 0;
+        {
+            ui::AsWrittenScope asWritten;
+            ui::DrawText(nameX, y, ui::ShortenToWidth(pick.name.empty() ? "(NO NAME)" : pick.name, row.x + row.w - nameX - badgeRoom - 6), colour);
+        }
+        if (pick.isDefault)
+            ui::DrawBadge(row.x + row.w - badgeRoom, y - 2, "AUTO", GOLD);
+    }
+    ui::EndList(list);
+    panel.y += listHeight + 10;
+    for (const std::string &line : note) {
+        ui::DrawCentredText(panel.x + panel.width / 2, panel.y, line, view.pickReady ? LIGHT_GREEN : AMBER);
+        panel.y += LINE_H;
+    }
 }
 
 void DrawDialogOver(ui::Dialog dialog)
@@ -557,16 +616,7 @@ void DrawOverlay(const View &view)
         DrawMenuBox("EEPROM BACKUP", items, view.eepromAction);
         break;
     }
-    case Mode::PICK_TARGET: {
-        std::vector<std::string> items;
-        for (uint8_t slot : view.targets) {
-            char item[24];
-            std::snprintf(item, sizeof(item), "INTO SLOT %u", slot);
-            items.emplace_back(item);
-        }
-        DrawMenuBox("COPY INTO", items, view.target);
-        break;
-    }
+    case Mode::PICK: DrawPicks(view); break;
     case Mode::BROWSE: DrawBrowser(view); break;
     case Mode::CHOICE: DrawChoice(view); break;
     case Mode::CONFIRM:
@@ -627,8 +677,8 @@ void DrawHints(const View &view)
             if (!view.rows[static_cast<size_t>(view.selected)].tsop) {
                 hints.push_back({Glyph(Button::X), "RENAME"});
                 hints.push_back({Glyph(Button::Y), "AUTO-BOOT"});
-                hints.push_back({Glyph(Button::START), "TOOLS"});
             }
+            hints.push_back({Glyph(Button::START), "TOOLS"});
         } else if (view.tab == TAB_EEPROM || view.tab == TAB_DISK) {
             hints.push_back({ui::ArrowGlyph(ui::ButtonShape::UP_DOWN), "SCROLL"});
             hints.push_back({Glyph(Button::Y), "READ AGAIN"});
@@ -638,14 +688,16 @@ void DrawHints(const View &view)
         break;
     case Mode::EEPROM_MENU:
     case Mode::TOOLS:
-    case Mode::PICK_TARGET:
         hints = {{Glyph(Button::A), "SELECT"}, {Glyph(Button::B), "BACK"}};
         break;
     case Mode::BROWSE:
         hints = {{Glyph(Button::A), "OPEN"}, {Glyph(Button::B), "UP"}, {Glyph(Button::BACK), "CANCEL"}};
         break;
     case Mode::CHOICE:
-        hints = {{Glyph(Button::A), "SELECT"}, {Glyph(Button::B), "KEEP"}};
+        hints = {{Glyph(Button::A), "SELECT"}, {Glyph(Button::B), view.backLabel.c_str()}};
+        break;
+    case Mode::PICK:
+        hints = {{Glyph(Button::A), "PICK"}, {Glyph(Button::START), "GO ON"}, {Glyph(Button::B), "BACK"}};
         break;
     case Mode::KEYBOARD:
         hints = {{Glyph(Button::A), "TYPE"}, {Glyph(Button::B), "DELETE"}, {Glyph(Button::START), "SAVE"}, {Glyph(Button::BACK), "CANCEL"}};
@@ -684,8 +736,9 @@ void DrawLogo()
 const char *ToolName(int tool)
 {
     switch (tool) {
-    case TOOL_WRITE: return "WRITE FROM A FILE";
-    case TOOL_COPY: return "COPY TO ANOTHER BANK";
+    case TOOL_ADD: return "ADD A BIOS";
+    case TOOL_REPLACE: return "REPLACE THIS BIOS";
+    case TOOL_COPY: return "COPY THIS BIOS";
     case TOOL_ERASE: return "ERASE THIS BANK";
     case TOOL_VERIFY: return "VERIFY AGAINST ITS RECORD";
     default: return "CHECK THE FLASH GUARD";

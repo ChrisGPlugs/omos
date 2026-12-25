@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // SPDX-FileCopyrightText: 2026 OMOS contributors
 //
-// The manager's bank operations on top of the chip driver (src/chip): reading a bank's state (empty or used, its SHA-256), and
-// copying, writing (an image from a file), erasing and verifying banks, with a progress callback so the screen keeps moving.
+// Reading the banks through the chip driver (src/chip): a bank's state (empty or used, its SHA-256), its image, and whether it matches its
+// record, with a progress callback so the screen keeps moving. Every change of a bank is a plan (src/bankplan).
 #pragma once
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <vector>
 
 #include "../../src/settings/settings.hpp"
 #include "../../src/chip/chip.hpp"
-#include "../../src/bank_change/bank_change.hpp"
 
 namespace omos::banks {
 
@@ -28,17 +28,9 @@ using Progress = std::function<void(const char *step, uint32_t done, uint32_t to
 
 [[nodiscard]] chip::Result Scan(chip::Chip &driver, uint8_t slot, BankState *state, const Progress &progress);
 
-// Copies slot from into slot to (the same size): reads the source, erases the destination, programs it and verifies
-// it; *sha256 gets the bank's hash. Refused (PROTECTED) unless both are user slots.
-[[nodiscard]] chip::Result Copy(chip::Chip &driver, uint8_t from, uint8_t to, std::array<uint8_t, 32> *sha256, const Progress &progress);
-
-// Writes image (exactly the size of slot, a user slot) into slot: erases it, programs it and verifies it; *sha256 gets
-// the bank's hash.
-[[nodiscard]] chip::Result Write(chip::Chip &driver, uint8_t slot, const std::vector<uint8_t> &image, std::array<uint8_t, 32> *sha256,
-                                   const Progress &progress);
-
-// Erases slot (a user slot) and checks it reads as erased.
-[[nodiscard]] chip::Result Erase(chip::Chip &driver, uint8_t slot, const Progress &progress);
+// The whole image in slot.
+[[nodiscard]] chip::Result ReadImage(chip::Chip &driver, uint8_t slot, std::vector<uint8_t> *image, const Progress &progress);
+[[nodiscard]] std::array<uint8_t, 32> Sha256(std::span<const uint8_t> data);
 
 // What Verify found.
 enum class Verdict : uint8_t { MATCHES, DIFFERS, NO_RECORD, NOT_FINISHED, READ_FAILED };

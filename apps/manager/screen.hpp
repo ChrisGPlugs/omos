@@ -19,9 +19,9 @@ namespace omos::screen {
 enum class Mode : uint8_t {
     LIST,         // the tabs, nothing over them
     COUNTDOWN,    // the default bank boots unless a button is pressed
-    TOOLS,        // write from a file, copy, erase, verify, check the guard
-    PICK_TARGET,  // the bank to copy into
-    BROWSE,       // the file to write into the bank, on the hard disk or a memory unit
+    TOOLS,        // add a BIOS, replace, copy, erase, verify, check the guard
+    BROWSE,       // the BIOS file, on the hard disk or a memory unit
+    PICK,         // the images to remove when there is not enough room
     EEPROM_MENU,  // the EEPROM tab's actions (X)
     CONFIRM,      // a question: A yes, B no
     CHOICE,       // a question with its answers in a list: the first, the safe one, is selected first
@@ -45,12 +45,12 @@ struct Row {
     std::string hash;        // the first 4 bytes of its SHA-256, in hex
     bool isDefault = false;
     bool unfinished = false;   // its last change did not finish: not to be booted
+    bool found = false;        // the settings were missing: nothing is known of what it holds (decision 65)
     bool hashRecorded = false;
     bool tsop = false;       // the console's own flash (slot 0)
 };
 
-constexpr int TOOL_COUNT = 5;
-enum Tool : int { TOOL_WRITE, TOOL_COPY, TOOL_ERASE, TOOL_VERIFY, TOOL_GUARD };
+enum Tool : int { TOOL_ADD, TOOL_REPLACE, TOOL_COPY, TOOL_ERASE, TOOL_VERIFY, TOOL_GUARD };
 
 // The EEPROM tab's actions (OMOS EEPROM backup design v2, 3.1-3.3): only those that apply are offered.
 enum EepromAction : int { EEPROM_STORE, EEPROM_RESTORE, EEPROM_REMOVE, EEPROM_FINISH_REMOVAL, EEPROM_REMOVE_BOTH, EEPROM_TO_DISK };
@@ -60,7 +60,16 @@ struct BrowseRow {
     std::string label;   // a drive, a unit, a folder or a file
     std::string detail;  // a file's size, or "FOLDER"
     bool folder = false;
-    bool fits = false;   // a file of exactly the bank's size
+    bool fits = false;   // a file of a bank's size
+};
+
+// An image in the list of those to remove.
+struct PickRow {
+    uint8_t slot = 0;
+    uint32_t size = 0;
+    std::string name;
+    bool isDefault = false;
+    bool picked = false;
 };
 
 constexpr int KEY_ROWS = 6, KEY_COLUMNS = 13;
@@ -102,13 +111,16 @@ struct View {
     // COUNTDOWN
     std::string countdownName;
     float countdownLeft = 0, countdownTotal = 10;
-    // TOOLS and PICK_TARGET
-    std::vector<int> tools;  // the tools menu's entries (Tool values): COPY is left out on the 1 MB Aladdin
+    // TOOLS
+    std::vector<int> tools;  // the tools menu's entries (Tool values) for the selected row
     int tool = 0;
-    std::vector<uint8_t> targets;
-    int target = 0;
+    // PICK
+    std::string pickTitle, pickNote;  // the image there is no room for; how much is still needed
+    std::vector<PickRow> picks;
+    int pick = 0;
+    bool pickReady = false;           // enough is picked: START shows the plan
     // BROWSE
-    std::string browseTitle;          // "WRITE INTO SLOT 4: A 256 KB FILE"
+    std::string browseTitle;          // "ADD A BIOS: A 256 KB, 512 KB OR 1 MB FILE"
     std::string browsePlace;          // where the list is: "E:\BIOS"
     std::vector<BrowseRow> browseRows;
     int browseSelected = 0;
@@ -122,8 +134,10 @@ struct View {
     bool warning = false;              // CONFIRM: in the warning dialog (red), for what may lock the hard disk
     bool good = true;        // a NOTICE in the accent, else amber
     // CHOICE (with question and detail)
+    std::vector<std::string> lines;    // shown one under the other: a plan's steps and what is lost
     std::vector<std::string> answers;
     int answer = 0;
+    std::string backLabel = "NO";      // what B does, for the hints
     // KEYBOARD
     std::string editText;
     int keyRow = 0, keyColumn = 0;
