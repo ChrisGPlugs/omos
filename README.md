@@ -6,6 +6,15 @@ An open, HDD-less bank manager for original Xbox modchips: the OpenXenium and th
 open: the OXOS kernel and BIOS (GPL-2.0), XODK (MIT), OpenXenium and the Aladdin-Lattice CPLD (hardware). No Microsoft code, keys or
 ROM dumps.
 
+## Screenshots
+
+| | |
+|---|---|
+| <img src="docs/images/banks.png" alt="The bank list with a 512 KiB BIOS beside two of 256 KiB" width="400"><br>The bank list: a 512 KiB BIOS beside two of 256 KiB, one set to auto-boot | <img src="docs/images/tools.png" alt="The tools menu" width="400"><br>The tools for a bank |
+| <img src="docs/images/plan.png" alt="The plan question, with NO selected" width="400"><br>Adding a BIOS: the plan is shown first, with NO selected | <img src="docs/images/pick.png" alt="The list of images to remove" width="400"><br>Not enough room: you choose what to remove |
+
+OMOS 0.1.2 in the xemu emulator, with OXOS test images in the banks.
+
 ## About the name
 
 OMOS stands for **Open Modchip OS**, powered by OXOS. *Ómós* is the Irish (Gaeilge) word for homage, tribute or deep respect: OMOS is
