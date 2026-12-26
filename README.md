@@ -154,8 +154,12 @@ finish a removal, and save a copy to the hard disk. Each asks first; B answers n
 256 KiB, 512 KiB and 1 MiB, and the file's size decides the bank: pick the file, and OMOS finds the place. When there is room, but not in
 one piece, it moves one 256 KiB image, with its name, hash and auto-boot. When there is not enough room, it lists the images and you tick
 what to remove. Then one question shows the whole plan, naming every image that is lost, with NO selected first. The 1 MB Aladdin has one
-256 KiB bank and refuses other sizes. The rules are in [`docs/bank_sizes.md`](docs/bank_sizes.md), the decision is 68. Tested in xemu;
-the hardware test is still to come.
+256 KiB bank and refuses other sizes. The rules are in [`docs/bank_sizes.md`](docs/bank_sizes.md), the decision is 68. Tested in xemu
+and, as build 0.1.2, on an OpenXenium and a genuine Xenium-ICE.
+
+How long it takes (OpenXenium, 0.1.2): moving a 256 KiB image about 9 s, writing 512 KiB about 18 s, writing 1 MiB 28 to 36 s. Empty space
+(0xFF) is not programmed, so the time follows the data in the file; a completely full 1 MiB image is estimated at 45 s. Leave the console on
+until the screen says WRITTEN AND CHECKED.
 
 A settings reset lists only TSOP afterwards: no bank is erased, and its space is used for new images when you say yes to a plan that names
 it. When the settings are missing or damaged, the banks are listed as FOUND, NO RECORD and still boot (decision 65).
