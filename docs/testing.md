@@ -146,7 +146,11 @@ counts, and must not let two runs build the same title at once.
 window loop, and XODK keeps only the pad's newest report, so a 0.15 s press and its release within one slow turn leave no trace. That fits the
 four above whose press had no effect; their logs cannot prove it, because no title said which presses it took. OMOS's titles do now (`PAD: A`
 on COM1), and the harness holds the button until it reads that, or fails the run as `LOST PRESS: A`. `state.json` records each press as
-[button, seconds since xemu started, seconds until the title took it].
+[button, seconds since xemu started, seconds until the title took it]. Checked 2026-12-26 by holding xemu still for 0.4 s around each
+press: of 20 presses of 0.15 s none arrived, of 20 held until taken all did.
+
+**The hard disk security test without its title (2026-12-26).** `test_hdd_security` failed in the standard tier (8 of 12 checks): the tier never
+built its title, and had passed on a disc image left from an earlier build. The tier builds it now (`hdd_title`).
 
 **The deadlock (found 2026-12-24).** The harness reads the screen with QMP's `pmemsave`, which holds xemu's global lock and waits for the GPU
 thread to copy the picture back. If that thread is still working through its queue and wants the same lock (`pgraph.c`,
