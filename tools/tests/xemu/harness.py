@@ -14,7 +14,8 @@ usage (the parts that run as programs):
   harness.py xemu IMAGE OUT_DIR [...]       boot a flash image in xemu-resemu and drive it (XEMU_DOC)
   harness.py media disk|unit|read ...       FATX hard disks and memory units (MEDIA_DOC)
   harness.py images OUT_DIR [...]           the coloured OXOS bank images (IMAGES_DOC)
-  harness.py build PART [PART ...]          build what the suites use: manager|flashboot|stock|images|flash_tool|diag|driver_title
+  harness.py build PART [PART ...]          build what the suites use: manager|flashboot|stock|images|flash_tool|diag|
+                                            driver_title|hdd_title
 """
 import argparse, colorsys, fcntl, hashlib, json, os, re, shutil, signal, socket, struct, subprocess, sys, time, zlib
 
@@ -86,7 +87,7 @@ def run(cmd, log, timeout, cwd=None, env=None):
         sys.exit(f"failed ({r.returncode}): {' '.join(cmd)}; see {log}")
 
 
-BUILDS = ["manager", "flashboot", "stock", "images", "flash_tool", "diag", "driver_title"]
+BUILDS = ["manager", "flashboot", "stock", "images", "flash_tool", "diag", "driver_title", "hdd_title"]
 
 
 def build(what, log):
@@ -112,6 +113,8 @@ def build(what, log):
             run(["make", "-C", DIAG_DIR, f"-j{os.cpu_count()}"], log, 1800)
         elif part == "driver_title":
             run(["make", "-C", os.path.join(OMOS, "tests", "titles", "xenium_driver_test"), f"-j{os.cpu_count()}", "iso"], log, 1800)
+        elif part == "hdd_title":
+            run(["make", "-C", os.path.join(OMOS, "tests", "titles", "hddtest"), "iso"], log, 900)
 
 
 class Images:

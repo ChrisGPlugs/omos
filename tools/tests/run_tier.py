@@ -22,7 +22,7 @@ XEMU_DIR = os.path.join(HERE, "xemu")
 STANDARD = ["xenium_driver", "boot", "manager", "settings", "media", "bank_sizes", "diag", "eeprom_backup", "hdd_security", "kernel_contract", "flash_tool",
             "power_cut", "bank_power_cut"]
 FULL = STANDARD + ["harness", "boot_time", "reproducible"]
-BUILD = ["manager", "flashboot", "stock", "images", "flash_tool", "diag", "driver_title"]
+BUILD = ["manager", "flashboot", "stock", "images", "flash_tool", "diag", "driver_title", "hdd_title"]
 
 
 def run(name, cmd, out, cwd=OMOS, timeout=7200):

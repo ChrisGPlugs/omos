@@ -119,8 +119,6 @@ def state(work):
 
 def lock_unlock(ctx, profile, where):
     os.makedirs(where, exist_ok=True)
-    if not ctx.args.no_build:
-        H.run(["make", "-C", TITLE, "iso"], os.path.join(ctx.out, "build.log"), 900)
     results = []
 
     def check(ok, what):
@@ -179,4 +177,4 @@ def lock_unlock(ctx, profile, where):
 CASES = [H.Case("lock_unlock", lock_unlock, standard=("xemu",), retry=False)]
 
 if __name__ == "__main__":
-    sys.exit(H.suite_main("hdd_security", __doc__, CASES, []))
+    sys.exit(H.suite_main("hdd_security", __doc__, CASES, ["hdd_title"]))
