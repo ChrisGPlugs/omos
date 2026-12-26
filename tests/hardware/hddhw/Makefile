@@ -6,7 +6,7 @@
 #   make STEP=verify   after a cold boot: the kernel unlocked the drive
 # Each step's build goes to its own folder, and each run on the console is agreed beforehand.
 XODK_WS ?= $(abspath ../../../..)
-OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_memory_units/xodk
+OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_v0.1.15_linux_x86_64/xodk
 override XODK_SDK := $(OMOS_XODK_SDK)
 
 STEP ?=

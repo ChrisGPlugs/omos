@@ -2,10 +2,9 @@
 # SPDX-FileCopyrightText: 2026 OMOS contributors
 # The OMOS bank manager: the title OXOS's FLASHBOOT kernel boots from the chip's manager bank (omos_pack.py --title).
 XODK_WS ?= $(abspath ../../..)
-# Needs an XODK with console::memory_units (reading BIOS images from memory units): the ChrisGPlugs/xodk branch
-# reproducible-builds (feature/memory-units-0.1.14, XODK v0.1.14 with them, plus SOURCE_DATE_EPOCH) until an XODK release has it, built into OMOS_XODK_SDK. An XODK_SDK the shell sets for other
-# titles is not used: it would link an SDK without memory units, or keep a manager linked against an older one.
-OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_memory_units/xodk
+# Built on XODK's v0.1.15 release (decision 69): console::memory_units (reading BIOS images from memory units) and SOURCE_DATE_EPOCH are in
+# it. An XODK_SDK the shell sets for other titles is not used: it could name an older SDK without them. OMOS_XODK_SDK names another one.
+OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_v0.1.15_linux_x86_64/xodk
 override XODK_SDK := $(OMOS_XODK_SDK)
 # OMOS's version (../../VERSION, one number per flash build) goes into build/generated/version.cpp, which is rewritten
 # only when the number changes, so a new number rebuilds that file alone.

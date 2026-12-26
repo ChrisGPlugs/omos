@@ -26,7 +26,7 @@ with its fadas, in the logo and in prose.
 | Project | Link | In | What OMOS changed |
 |---|---|---|---|
 | OXOS, the open Xbox BIOS and kernel | [github.com/kooscode/oxos](https://github.com/kooscode/oxos) | every build | a fork ([ChrisGPlugs/oxos](https://github.com/ChrisGPlugs/oxos), branch `omos/xenium-2bl-priming` at `b27a198`, based on v0.6.10; the images are built from it) adds `FLASHBOOT=1`: the 2BL copies the manager from the chip's flash into RAM and the kernel boots it with no hard disk (`OMOS_CHIP` picks the chip); nothing changes in a stock build |
-| XODK, the open SDK for Xbox titles | [github.com/kooscode/xodk](https://github.com/kooscode/xodk) | every build | the manager is an XODK title; a fork branch adds reading memory units (`console::memory_units`) |
+| XODK, the open SDK for Xbox titles | [github.com/kooscode/xodk](https://github.com/kooscode/xodk) | every build | nothing: OMOS's titles are built with the v0.1.15 release. ChrisGPlugs contributed reading memory units (`console::memory_units`) and `SOURCE_DATE_EPOCH` builds to it |
 | OpenXenium, by Ryzee119 | [github.com/Ryzee119/OpenXenium](https://github.com/Ryzee119/OpenXenium) | Xenium builds | nothing: OMOS drives its registers and banks as the CPLD defines them |
 | Aladdin-Lattice CPLD, by bennydiamond, hosted by Team Resurgent | [github.com/Team-Resurgent/Aladdin-Lattice](https://github.com/Team-Resurgent/Aladdin-Lattice) | Aladdin builds | nothing: OMOS runs on the stock 1 MB CPLD (`1MB_LPCmod_OSSupport`), so other software keeps working on the same chip |
 
@@ -104,10 +104,9 @@ or damaged title shows an error screen (OMOS codes 80-85; 80-89 is OMOS's range,
 ### Run it
 The tools expect the XODK workspace layout: `omos/`, `OXOS/`, `xemu-resemu/` (ChrisGPlugs/xemu, branch `omos/resemu`, 518cc2dbe7 or later, built
 with its `./build.sh`) and `sdk/current/xodk/` side by side. `OMOS_XEMU=<path to qemu-system-i386>` runs the tests on another
-build, such as the old setup's (branch `omos/dev`). The manager also needs `sdk/xodk_memory_units/xodk/`, an XODK built
-(`make`, then `build/sdk/xodk` copied there) from ChrisGPlugs/xodk commit `fab2b67` on the branch `reproducible-builds`:
-`feature/memory-units-0.1.14` (`845f1ab`) with builds that stamp `SOURCE_DATE_EPOCH` instead of the clock, proposed upstream
-(see `apps/manager/Makefile`). Once an XODK release has both, OMOS pins the release.
+build, such as the old setup's (branch `omos/dev`). OMOS's titles are
+built with XODK v0.1.15 (decision 69): unpack the release's `xodk_v0.1.15_linux_x86_64.zip` into `sdk/`, and for the host tests put a checkout of
+[kooscode/xodk](https://github.com/kooscode/xodk) at the tag `v0.1.15` in `xodk/`, beside `omos/`.
 
 ```sh
 python3 -I tools/tests/xemu/test_boot.py --tier standard   # build everything, then boot each case in xemu-resemu; RESULT: PASSED / FAILED

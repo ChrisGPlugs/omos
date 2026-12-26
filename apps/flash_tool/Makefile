@@ -3,7 +3,7 @@
 # The OMOS flash tool: an XBE that installs or updates OMOS on the chip from a packed image and its manifest, started from any
 # dashboard. Built with XODK UI on the same XODK as the manager (OMOS_XODK_SDK); out/flash/omos_flash_vX.Y.Z.xbe is its default.xbe.
 XODK_WS ?= $(abspath ../../..)
-OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_memory_units/xodk
+OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_v0.1.15_linux_x86_64/xodk
 override XODK_SDK := $(OMOS_XODK_SDK)
 # OMOS's version (../../VERSION), as the manager takes it.
 OMOS_VERSION := $(strip $(file < $(abspath ../../VERSION)))

@@ -6,7 +6,7 @@
 #   make -C tests/host fast     the same with the power cuts sampled (test.hpp): the fast tier, under a minute
 #   make -C tests/host run ARGS='Xenium'   only the tests whose names contain an argument
 #   The memory-unit test (test_memory_units.cpp) builds XODK's memory-unit transport and FATX reader from the XODK checkout
-#   XODK_SRC names (default: the workspace's, beside omos/), at the commit OMOS pins (README.md, THIRD_PARTY_NOTICES.md).
+#   XODK_SRC names (default: the workspace's, beside omos/), at the tag OMOS builds with, v0.1.15 (README.md).
 # Objects build in parallel (make -j is set below); each depends on every header, so a header change rebuilds them all.
 CXX      ?= clang++
 LLVM_CXX := $(firstword $(wildcard /usr/lib/llvm-21/bin/clang++) $(CXX))
@@ -53,7 +53,7 @@ $(BUILD)/omos_host_tests: $(OBJECTS)
 
 # XODK's public headers where the SDK puts them (<xodk/console/memory_units.hpp>, <xodk/console/storage.hpp>).
 $(BUILD)/xodk_include.stamp:
-	@test -f $(XODK_MU)/memory_units.cpp || { echo "tests/host: no XODK checkout at XODK_SRC=$(XODK_SRC); clone ChrisGPlugs/xodk at OMOS's pin there, or pass XODK_SRC=..."; exit 1; }
+	@test -f $(XODK_MU)/memory_units.cpp || { echo "tests/host: no XODK checkout at XODK_SRC=$(XODK_SRC); clone kooscode/xodk at the tag v0.1.15 there, or pass XODK_SRC=..."; exit 1; }
 	@mkdir -p $(BUILD)/xodk_include/xodk/console
 	ln -sf $(XODK_MU)/memory_units.hpp $(XODK_SRC)/src/console/storage/storage.hpp $(BUILD)/xodk_include/xodk/console/
 	touch $@

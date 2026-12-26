@@ -5,7 +5,7 @@
 # THE DRIVE, so it runs only on xemu's drive ("QEMU HARDDISK"): on a console it sends nothing and fails. Built on the same
 # XODK as the manager (OMOS_XODK_SDK).
 XODK_WS ?= $(abspath ../../../..)
-OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_memory_units/xodk
+OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_v0.1.15_linux_x86_64/xodk
 override XODK_SDK := $(OMOS_XODK_SDK)
 XODK_TITLE := OMOS HDD Security Test
 XODK_TITLE_ID := XO-907

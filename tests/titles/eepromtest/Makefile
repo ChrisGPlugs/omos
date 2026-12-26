@@ -5,7 +5,7 @@
 # WRITES the EEPROM, so it runs only in xemu (each run of tools/xodk-run.sh gets a new eeprom.bin): on any other drive than
 # xemu's it writes nothing and fails. Built on the same XODK as the manager (OMOS_XODK_SDK).
 XODK_WS ?= $(abspath ../../../..)
-OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_memory_units/xodk
+OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_v0.1.15_linux_x86_64/xodk
 override XODK_SDK := $(OMOS_XODK_SDK)
 XODK_TITLE := OMOS EEPROM Test
 XODK_TITLE_ID := XO-906

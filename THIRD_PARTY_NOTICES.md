@@ -10,14 +10,14 @@ The code is GPL-2.0-or-later; the research specifications in [`docs/research/spe
 
 | Project | Authors | Licence | Files | Upstream revision |
 |---|---|---|---|---|
-| XODK, the open SDK for Xbox titles ([github.com/kooscode/xodk](https://github.com/kooscode/xodk)) | XODK contributors | MIT | `src/install/install.cpp`: the 8-line `Format()` helper, the same as the one in XODK's `tests/title_helpers/main.cpp` (credited where it stands) | XODK 56399f3 (in v0.1.13 and v0.1.14) |
+| XODK, the open SDK for Xbox titles ([github.com/kooscode/xodk](https://github.com/kooscode/xodk)) | XODK contributors | MIT | `src/install/install.cpp`: the 8-line `Format()` helper, the same as the one in XODK's `tests/title_helpers/main.cpp` (credited where it stands) | XODK 56399f3 (unchanged in v0.1.15) |
 
 No other project's code is in this repository's source. Built OMOS images also contain, outside this repository:
 
 | Project | Licence | Where | Source |
 |---|---|---|---|
 | OXOS, the open Xbox BIOS and kernel, with OMOS's `FLASHBOOT=1` fork | GPL-2.0 | the boot bank in every OMOS flash image | [github.com/ChrisGPlugs/oxos](https://github.com/ChrisGPlugs/oxos), branches `omos/flashboot*` and `omos/xenium-2bl-priming`; the commit used by each image is in [`docs/flash_builds.md`](docs/flash_builds.md) |
-| XODK and the libraries it ships (SDL3, picolibc, libc++ and others) | MIT, and each library's own (see XODK's `THIRD_PARTY.md` and `LICENSES/`) | every OMOS title (manager, flash tool, diagnostic) | [github.com/kooscode/xodk](https://github.com/kooscode/xodk); the titles are built with [github.com/ChrisGPlugs/xodk](https://github.com/ChrisGPlugs/xodk) branch `reproducible-builds` at commit `fab2b67` (`console::memory_units` from `feature/memory-units-0.1.14`, plus builds that honour `SOURCE_DATE_EPOCH`) until an XODK release has both |
+| XODK and the libraries it ships (SDL3, picolibc, libc++ and others) | MIT, and each library's own (see XODK's `THIRD_PARTY.md` and `LICENSES/`) | every OMOS title (manager, flash tool, diagnostic) | [github.com/kooscode/xodk](https://github.com/kooscode/xodk); the titles are built with its v0.1.15 release (0.1.0 to 0.1.2 with ChrisGPlugs/xodk, branch `reproducible-builds`) |
 
 A released flash image carries a GPL-2.0 notice and a pointer to OXOS's source at the commit it was built from.
 

@@ -646,3 +646,13 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
       PROTECTED copy_auto case (decision 62) has nothing left to test: `write_auto`, now through REPLACE THIS BIOS, keeps the auto-boot
       bank's cut, and `move` cuts a copy.
     - **Still to come:** the hardware test on the OpenXenium and the genuine Xenium-ICE ([`testing.md`](testing.md), checklist 9).
+
+## 0.2: the platform update (2026-12-26)
+
+69. **OMOS builds with XODK's v0.1.15 release, not the fork** (owner, 2026-12-26). Supersedes the pins of decisions 57 and 59.
+    - **Nothing is missing.** `console::memory_units` went in as 88dba12d (kooscode/xodk#9) and `SOURCE_DATE_EPOCH` as b5f7cc47 (#14). The
+      memory-unit sources are byte for byte those of the fork's `fab2b67`.
+    - **The official Linux package is used as it is** (`sdk/xodk_v0.1.15_linux_x86_64`, zip SHA-256 `4185eae4...fa51a9`), so anyone can build
+      OMOS without building an SDK first. The fork's branches stay as history.
+    - **Size:** the packed manager goes from 403,316 to 415,755 bytes (+12,439); 108,533 bytes of the Xenium's 512 KiB manager bank stay free,
+      and 100,341 of the Aladdin's. The screens look the same.

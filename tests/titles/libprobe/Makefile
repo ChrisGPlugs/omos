@@ -5,7 +5,7 @@
 # its sections, tests XcHMAC against RFC 2202, reads the refurb record and sends ATA IDENTIFY DEVICE through the IDE
 # pass-through. It writes nothing and never shows a key. Built on the same XODK as the manager (OMOS_XODK_SDK).
 XODK_WS ?= $(abspath ../../../..)
-OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_memory_units/xodk
+OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_v0.1.15_linux_x86_64/xodk
 override XODK_SDK := $(OMOS_XODK_SDK)
 XODK_TITLE := OMOS Library Probe
 XODK_TITLE_ID := XO-905

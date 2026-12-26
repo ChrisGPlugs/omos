@@ -4,7 +4,7 @@
 # which board OMOS takes it for. Read only. Started from any dashboard; nothing installed needed.
 # out/flash/omos_diag_vX.Y.Z.xbe is its default.xbe.
 XODK_WS ?= $(abspath ../../..)
-OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_memory_units/xodk
+OMOS_XODK_SDK ?= $(XODK_WS)/sdk/xodk_v0.1.15_linux_x86_64/xodk
 override XODK_SDK := $(OMOS_XODK_SDK)
 # OMOS's version (../../VERSION), as the manager takes it.
 OMOS_VERSION := $(strip $(file < $(abspath ../../VERSION)))

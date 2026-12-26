@@ -58,7 +58,7 @@ tests/titles/                  test titles the suites run: xenium_driver_test, l
 tests/hardware/                titles for real hardware, built and run by hand only: eepromhw, hddhw
 ```
 
-The host memory-unit test builds XODK's memory-unit code from the XODK checkout beside `omos/` (`XODK_SRC`), at the commit OMOS pins.
+The host memory-unit test builds XODK's memory-unit code from the XODK checkout beside `omos/` (`XODK_SRC`), at the tag OMOS builds with (v0.1.15).
 
 ## Profiles
 
