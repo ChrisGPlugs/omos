@@ -222,7 +222,10 @@ genuine Xenium-ICE, Aladdin 1 MB), with the release images:
    f. Pull the power while an image is being moved, then again while a 1 MiB image is being written. The manager starts, the moved image is there
       and boots, and unfinished banks say NOT FINISHED. Add the file again and boot it.
    g. Note how long a move and the 512 KiB and 1 MiB writes take, for the README.
-   h. Genuine only: the diagnostic's protection report is the same before and after.
+   h. Genuine only: the diagnostic reports 0x1C0000-0x1DFFFF protected and every other sector not (decision 36).
+
+The diagnostic (steps 5 and 9h) is not part of a numbered build: use the last one built (`omos_diag_v0.1.2.xbe`), and build a new one only
+when `apps/diag` or the chip code it reports with changes.
 
    Step f is worth doing on a chip that can be reflashed externally.
 
