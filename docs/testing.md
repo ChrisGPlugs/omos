@@ -142,6 +142,12 @@ counts, and must not let two runs build the same title at once.
 | `test_flash_tool` fresh, openxenium-legacy | 2026-12-24, once | 1 | One A press had no effect. No controller was connected near it. Not known. state.json now records each press's time. |
 | `test_bank_sizes` copy_place, xemu | 2026-12-25, once, in the full tier alone | 1 | Not proven. The first START had no effect: the tools menu did not open in 15 s, with the manager running and its list on the screen, so nothing was copied. No controller was connected. The case passed on the other two boards in the same tier and then 10 of 10 times alone. The `tool:` step did not record its presses, so whether START was sent late cannot be told; it records them now. |
 
+**The lost presses (found 2026-12-26, decision 71).** xemu works through all waiting input events and then reads the pad once a turn of its
+window loop, and XODK keeps only the pad's newest report, so a 0.15 s press and its release within one slow turn leave no trace. That fits the
+four above whose press had no effect; their logs cannot prove it, because no title said which presses it took. OMOS's titles do now (`PAD: A`
+on COM1), and the harness holds the button until it reads that, or fails the run as `LOST PRESS: A`. `state.json` records each press as
+[button, seconds since xemu started, seconds until the title took it].
+
 **The deadlock (found 2026-12-24).** The harness reads the screen with QMP's `pmemsave`, which holds xemu's global lock and waits for the GPU
 thread to copy the picture back. If that thread is still working through its queue and wants the same lock (`pgraph.c`,
 `NV097_NO_OPERATION`), both wait for ever. Pausing the guest does not stop that thread. The code is ResEmu-X's own, unchanged by OMOS. It needs
@@ -189,6 +195,7 @@ bug gets a regression test in the lowest tier that can reproduce it, marked PROT
 | HDD lock must survive a power cycle | L7, L14, L28 | host hdd_operation_b_and_power_cycle, hdd_pending_check; `test_hdd_security` lock_unlock; hardware checklist 8 | fast, standard, hardware |
 | HDD serial with leading spaces; word 128's extra bits | L13 | host hdd_parse_identify, hdd_password, hdd_pending_check | fast |
 | The manager hung on a disk whose reads hang | 5e09241 | `test_boot` disk_hung (and disk_control, which proves the throttle really hangs reads) | standard |
+| A disc in the tray must never start in place of OMOS (OXOS v0.6.11 starts discs by default) | decision 70 | `test_boot` disc_in_tray, at power-on and over a reset (and disc_control, which proves the disc does start under the stock kernel) | standard |
 | The driver took stale data for a program | decision 31 | host XeniumDoesNotTakeStaleDataForAProgram, XeniumStopsWhenTheFlashDoesNotReturnToItsData | fast |
 
 ## Hardware checklist
@@ -251,6 +258,7 @@ Where each behaviour is tested. Decision 59 lists where each test of the old lay
 | The manager's console report | test_report | test_manager list |
 | Kernel services the libraries use | | test_kernel_contract |
 | The read-only diagnostic | | test_diag |
-| The harness's freeze diagnosis | | test_harness |
+| The harness's freeze diagnosis; presses taken, and a lost one reported | | test_harness |
+| The progress bars keep moving | test_install, test_bank_change (ABankWriteKeepsItsProgressMoving) | test_flash_tool, test_manager copy_verify |
 | Boot time | | test_boot_time |
 | Reproducible builds | | test_reproducible |

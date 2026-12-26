@@ -7,6 +7,8 @@
 #include <cstdarg>
 #include <cstdio>
 
+#include "../pad_log/pad_log.hpp"
+
 namespace omos {
 extern const char VERSION[];  // build/generated/version.cpp of each title
 }
@@ -257,6 +259,7 @@ void ToolScreen::DrawHints(const std::vector<ui::Hint> &hints) const
 
 void ToolScreen::Draw() const
 {
+    pad_log::Frame();
     if (haveConsole_ && ui::GetTime() - temperaturesAt_ >= TEMPERATURE_SECONDS) {
         temperaturesAt_ = ui::GetTime();
         facts::ReadTemperatures(&console_);
@@ -283,17 +286,22 @@ void ToolScreen::Show() const
 
 bool ToolScreen::Ask(const ui::Dialog &dialog) const
 {
-    return ui::Ask(dialog, [this] { Draw(); });
+    bool yes = ui::Ask(dialog, [this] { Draw(); });
+    pad_log::Now();
+    return yes;
 }
 
 void ToolScreen::Notify(const ui::Dialog &dialog) const
 {
     ui::Notify(dialog, [this] { Draw(); });
+    pad_log::Now();
 }
 
 bool ToolScreen::Wait(const ui::Dialog &dialog, const std::function<bool(ui::Dialog &)> &step) const
 {
-    return ui::Wait(dialog, step, [this] { Draw(); });
+    bool done = ui::Wait(dialog, step, [this] { Draw(); });
+    pad_log::Now();
+    return done;
 }
 
 bool ToolScreen::PressTabs(Button button)
@@ -333,6 +341,7 @@ int ToolScreen::Choose(const std::string &title, const std::vector<std::string> 
     while (result == -2) {
         gamepad::ButtonEvent event;
         while (result == -2 && gamepad::NextButtonEvent(&event)) {
+            pad_log::Taken(event);
             if (!event.pressed || PressTabs(event.button) || shown_ != 0)
                 continue;
             switch (ui::PressMenu(menu, static_cast<int>(items.size()), event.button, event.repeat)) {
@@ -361,6 +370,7 @@ Button ToolScreen::WaitForButton(const std::vector<Button> &buttons, const std::
     for (;;) {
         gamepad::ButtonEvent event;
         while (gamepad::NextButtonEvent(&event)) {
+            pad_log::Taken(event);
             if (!event.pressed || event.repeat || PressTabs(event.button))
                 continue;
             if (std::find(buttons.begin(), buttons.end(), event.button) != buttons.end())

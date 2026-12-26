@@ -70,8 +70,15 @@ struct Plan {
     uint32_t changedBytes = 0;        // the differing sectors' size: what will be erased and programmed
 };
 
-// done / total bytes of the current step ("COMPARING", "ERASING", "WRITING", "CHECKING").
-using Progress = std::function<void(const char *step, uint32_t done, uint32_t total)>;
+// Where a long step is, told often enough for a bar to keep moving.
+struct Step {
+    const char *phase = "";       // "COMPARING"; then for each sector "ERASING", "WRITING", "CHECKING"; at the end "READING BACK"
+    const char *region = "";      // the owned region it is in ("manager", "boot bank")
+    uint32_t sector = 0;          // the sector being written, from 1; 0 when the phase does not count sectors
+    uint32_t sectors = 0;         // how many the plan writes
+    uint32_t done = 0, total = 0; // bytes: of the whole comparison, the whole write or the whole reading back; never goes down within one
+};
+using Progress = std::function<void(const Step &step)>;
 // A line for the log file ("sector 0x100000: erased").
 using Log = std::function<void(const std::string &line)>;
 

@@ -152,6 +152,28 @@ bool OnlyOwnedChanged(const chip::Chip &chip, const uint8_t *before, const uint8
     return true;
 }
 
+// The progress of a write: every sector counted once, in order; the bytes never go down, and reach the end of the write and of the reading back.
+void CheckSteps(const std::vector<install::Step> &steps, const install::Plan &plan)
+{
+    uint32_t sector = 0, written = 0, readBack = 0;
+    size_t erasing = 0;
+    for (const install::Step &step : steps) {
+        CHECK(step.region[0] != 0 && step.done <= step.total);
+        if (std::string(step.phase) == "READING BACK") {
+            CHECK(written == plan.changedBytes && step.total == plan.regionBytes && step.done > readBack);
+            readBack = step.done;
+            continue;
+        }
+        CHECK(readBack == 0 && step.total == plan.changedBytes && step.done >= written);
+        CHECK(step.sectors == plan.sectors.size() && (step.sector == sector || step.sector == sector + 1));
+        erasing += std::string(step.phase) == "ERASING";
+        sector = step.sector;
+        written = step.done;
+    }
+    CHECK(sector == plan.sectors.size() && erasing == plan.sectors.size());
+    CHECK(written == plan.changedBytes && readBack == plan.regionBytes);
+}
+
 template <typename Sim, typename Driver, size_t N>
 void CheckInstall(const char *name)
 {
@@ -171,7 +193,12 @@ void CheckInstall(const char *name)
     auto before = sim.flash;
     CHECK(install::MakePlan(d, first.manifest, first.image, &plan, nullptr) == Result::OK);
     CHECK(plan.changedBytes == plan.regionBytes);
-    install::Outcome out = install::Apply(d, first.manifest, first.image, plan, HostHash, nullptr, keep);
+    std::vector<install::Step> steps;
+    auto watch = [&](const install::Step &step) {
+        steps.push_back(step);
+    };
+    install::Outcome out = install::Apply(d, first.manifest, first.image, plan, HostHash, watch, keep);
+    CheckSteps(steps, plan);
     if (out.result != Result::OK)
         std::printf("  %s: %s\n", name, out.message.c_str());
     CHECK(out.result == Result::OK);

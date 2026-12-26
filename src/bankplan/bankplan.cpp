@@ -291,9 +291,7 @@ chip::Result EraseAround(chip::Chip &chip, const State &before, const Plan &plan
         for (auto [from, to] : parts) {
             if (from >= to)
                 continue;
-            if (progress)
-                progress("ERASING", 0, to - from);
-            if (chip::Result r = chip.EraseRange(from, to - from); r != chip::Result::OK)
+            if (chip::Result r = bank_change::EraseWithProgress(chip, from, to - from, progress); r != chip::Result::OK)
                 return r;
             bool erased = false;
             if (chip::Result r = chip.IsErased(from, to - from, &erased); r != chip::Result::OK)

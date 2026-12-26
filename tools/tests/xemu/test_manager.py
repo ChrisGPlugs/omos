@@ -89,6 +89,9 @@ def judge_xenium(case, im, run):
         m = re.search(r"OMOS: copy 3 -> 4: (\w+) sha256 ([0-9a-f]+)", serial)
         v = re.search(r"OMOS: verify 4: ([A-Z ]+) \(sha256 ([0-9a-f]+)", serial)
         ok = bool(m and v) and m.group(1) == "OK" and v.group(1) == "MATCHES ITS RECORD" and im.sha(3).startswith(m.group(2)) and m.group(2) == v.group(2)
+        stalls = H.progress_stalls(serial, ["ERASING", "WRITING", "CHECKING"])
+        if stalls:
+            return False, f"the progress bar: {stalls}"
         return ok, f"copy: {m.groups() if m else None}; verify: {v.groups() if v else None}; slot 3 sha256 {im.sha(3)[:16]}"
     if case == "erase":
         ok = "OMOS: erase 4: OK" in serial and re.search(r"OMOS: bank 4: OK empty sha256", serial) is not None and "OMOS: boot slot" not in serial

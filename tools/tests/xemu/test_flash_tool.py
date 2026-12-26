@@ -322,6 +322,12 @@ def judge(chip, case, new, before, after, serial, rc, where):
         return False, "OMOS's regions are not as expected:\n" + text
     if not tool_log:
         return False, "no omos_flash.log on the disk"
+    if installs:
+        why = H.progress_stalls(serial, ["COMPARING", "ERASING", "WRITING", "READING BACK"], step=None)
+        counted = re.findall(r"progress: ERASING [A-Z ]+: SECTOR (\d+) OF (\d+) ", serial)
+        written = re.search(r"written: (\d+) sectors", serial)
+        if why or not written or [int(n) for n, _ in counted] != list(range(1, int(written.group(1)) + 1)) or {t for _, t in counted} != {written.group(1)}:
+            return False, f"the progress shown: {why or counted}; written: {written and written.group(0)}"
     expect = EXPECT[case]
     if case in ("damaged", "wrong_chip", "no_manifest", "no_sha256"):
         refused = [line for line in serial.splitlines() if "OMOS_FLASH: refused:" in line]

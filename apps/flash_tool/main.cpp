@@ -8,6 +8,8 @@
 // Every step goes to omos_flash.log beside the tool (E:\omos_flash.log when its folder cannot be written) and to the
 // debug output.
 
+#include <algorithm>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +24,7 @@
 #include "../../src/facts/facts.hpp"
 #include "../../src/install/install.hpp"
 #include "../../src/layout/layout.hpp"
+#include "../../src/pad_log/pad_log.hpp"
 #include "../../src/secure/secure.hpp"
 #include "../../src/settings/settings.hpp"
 #include "images.hpp"
@@ -112,7 +115,8 @@ std::string Kilobytes(uint32_t bytes)
     return text;
 }
 
-// Draws a WAIT dialog with progress over the screen, at most every PROGRESS_INTERVAL seconds, from inside a long step.
+// Draws a WAIT dialog with progress over the screen from inside a long step: at once when the phase, the region or the sector changes, else at
+// most every PROGRESS_INTERVAL seconds.
 class ProgressDialog {
 public:
     ProgressDialog(layout::ToolScreen &screen, std::string title) : screen_(screen)
@@ -121,21 +125,42 @@ public:
         dialog_.title = std::move(title);
     }
 
-    void Update(const char *step, uint32_t done, uint32_t total)
+    // Loading: the phase alone.
+    void Update(const char *phase, uint32_t done, uint32_t total)
+    {
+        Show(phase, "", done, total);
+    }
+
+    // Comparing and writing: the phase and the region, and which sector of how many. A change also goes to the debug output, for the tests.
+    void Update(const install::Step &step)
+    {
+        std::string where = step.region;
+        std::transform(where.begin(), where.end(), where.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        if (step.sectors != 0)
+            where += ": SECTOR " + std::to_string(step.sector) + " OF " + std::to_string(step.sectors);
+        if (Show(step.phase, where, step.done, step.total))
+            std::printf("OMOS_FLASH: progress: %s %s %lu/%lu\n", step.phase, where.c_str(), static_cast<unsigned long>(step.done),
+                        static_cast<unsigned long>(step.total));
+    }
+
+private:
+    // True when it drew.
+    bool Show(const char *phase, const std::string &where, uint32_t done, uint32_t total)
     {
         float now = ui::GetTime();
-        if (now - lastShown_ < PROGRESS_INTERVAL && done != total)
-            return;
+        if (now - lastShown_ < PROGRESS_INTERVAL && done != total && dialog_.body == phase && dialog_.detail == where)
+            return false;
         lastShown_ = now;
-        dialog_.body = step;
+        dialog_.body = phase;
+        dialog_.detail = where;
         dialog_.progress = total == 0 ? 1.0f : static_cast<float>(done) / static_cast<float>(total);
         ui::BeginFrame();
         screen_.Draw();
         ui::DrawDialog(ui::GetScreenArea(), dialog_);
         ui::EndFrame();
+        return true;
     }
 
-private:
     layout::ToolScreen &screen_;
     ui::Dialog dialog_;
     float lastShown_ = -1;
@@ -167,6 +192,7 @@ bool Confirm(layout::ToolScreen &screen, const std::string &title, const std::st
     Log("leaving for the dashboard");
     if (logFile != nullptr)
         std::fclose(logFile);
+    pad_log::Off();
     xodk::title::ReturnToCaller();
 }
 
@@ -204,6 +230,7 @@ bool Confirm(layout::ToolScreen &screen, const std::string &title, const std::st
         Log("restart: %s", choice == 0 ? "reset" : "power cycle");
         if (logFile != nullptr)
             std::fclose(logFile);
+        pad_log::Off();
         chip::Result r = console::BootSlot(chip, chip::SLOT_BOOT, choice == 0 ? console::Restart::RESET : console::Restart::POWER_CYCLE);
         Log("restart refused: %s", chip::ResultName(r));
         Notice(screen, "NOT RESTARTING", std::string(chip::ResultName(r)) + "\nTURN THE CONSOLE OFF YOURSELF.", true);
@@ -242,8 +269,8 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
     install::Plan plan;
     {
         ProgressDialog progress(screen, "COMPARING WITH THE CHIP");
-        chip::Result r = install::MakePlan(chip, loaded.manifest, loaded.image, &plan, [&](const char *step, uint32_t done, uint32_t total) {
-            progress.Update(step, done, total);
+        chip::Result r = install::MakePlan(chip, loaded.manifest, loaded.image, &plan, [&](const install::Step &step) {
+            progress.Update(step);
         });
         if (r != chip::Result::OK) {
             Log("reading the chip failed: %s", chip::ResultName(r));
@@ -397,8 +424,8 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
     {
         ProgressDialog progress(screen, "WRITING OMOS: DO NOT POWER OFF");
         Log("writing");
-        result = install::Apply(chip, loaded.manifest, loaded.image, plan, Sha256, [&](const char *step, uint32_t done, uint32_t total) {
-            progress.Update(step, done, total);
+        result = install::Apply(chip, loaded.manifest, loaded.image, plan, Sha256, [&](const install::Step &step) {
+            progress.Update(step);
         }, LogLine);
     }
     if (result.result != chip::Result::OK) {

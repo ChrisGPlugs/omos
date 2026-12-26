@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <xodk.hpp>
 
+#include "../../src/pad_log/pad_log.hpp"
 #include "version.hpp"
 
 namespace omos::screen {
@@ -798,6 +799,7 @@ void Draw(const View &view)
 {
     if (!state.open)
         return;
+    pad_log::Frame();
     ui::BeginFrame();
     DrawLogo();
     DrawInfo(view);

@@ -11,6 +11,7 @@ namespace omos::bank_change {
 
 namespace {
 
+constexpr uint32_t ERASE_STEP = 0x10000;  // erase in 64 KiB pieces (a Xenium's sector), so the progress keeps moving
 constexpr uint32_t CHUNK = 0x4000;  // program and compare in 16 KiB pieces, reporting progress after each
 
 }  // namespace
@@ -55,6 +56,17 @@ chip::Result Begin(chip::Chip &chip, settings::Settings *current, const std::vec
     return mayGoOn && !autoBoots ? chip::Result::OK : saved;
 }
 
+chip::Result EraseWithProgress(chip::Chip &chip, uint32_t offset, uint32_t size, const Progress &progress)
+{
+    for (uint32_t done = 0; done < size; done += ERASE_STEP) {
+        if (progress)
+            progress("ERASING", done, size);
+        if (chip::Result r = chip.EraseRange(offset + done, std::min(ERASE_STEP, size - done)); r != chip::Result::OK)
+            return r;
+    }
+    return chip::Result::OK;
+}
+
 chip::Result WriteImage(chip::Chip &chip, uint8_t slot, const std::vector<uint8_t> &image, const Progress &progress)
 {
     const chip::Slot *bank = chip.FindSlot(slot);
@@ -62,9 +74,7 @@ chip::Result WriteImage(chip::Chip &chip, uint8_t slot, const std::vector<uint8_
         return chip::Result::PROTECTED;
     if (image.size() != bank->size)
         return chip::Result::OUT_OF_RANGE;
-    if (progress)
-        progress("ERASING", 0, bank->size);
-    if (chip::Result r = chip.EraseRange(bank->offset, bank->size); r != chip::Result::OK)
+    if (chip::Result r = EraseWithProgress(chip, bank->offset, bank->size, progress); r != chip::Result::OK)
         return r;
     for (uint32_t done = 0; done < bank->size; done += CHUNK) {
         if (chip::Result r = chip.Program(bank->offset + done, image.data() + done, CHUNK); r != chip::Result::OK)

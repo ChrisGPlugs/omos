@@ -9,6 +9,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 
 #include "../settings/settings.hpp"
 
@@ -66,8 +67,9 @@ std::vector<const OwnedRegion *> WriteOrder(const Manifest &manifest)
     return order;
 }
 
-// SHA-256 of flash [address, address + length), read in chunks.
-chip::Result HashFlash(chip::Chip &chip, uint32_t address, uint32_t length, const HashFunction &hash, Digest *digest)
+// SHA-256 of flash [address, address + length), read in chunks; read is told the bytes read so far.
+chip::Result HashFlash(chip::Chip &chip, uint32_t address, uint32_t length, const HashFunction &hash, Digest *digest,
+                       const std::function<void(uint32_t)> &read)
 {
     std::vector<uint8_t> bytes(length);
     for (uint32_t done = 0; done < length;) {
@@ -75,6 +77,7 @@ chip::Result HashFlash(chip::Chip &chip, uint32_t address, uint32_t length, cons
         if (chip::Result r = chip.Read(address + done, bytes.data() + done, n); r != chip::Result::OK)
             return r;
         done += n;
+        read(done);
     }
     *digest = hash(bytes.data(), bytes.size());
     return chip::Result::OK;
@@ -167,7 +170,7 @@ chip::Result MakePlan(chip::Chip &chip, const Manifest &manifest, const std::vec
         }
         compared += sector.size;
         if (progress)
-            progress("COMPARING", compared, plan->regionBytes);
+            progress({"COMPARING", region->name.c_str(), 0, 0, compared, plan->regionBytes});
         if (entry.differs)
             plan->changedBytes += sector.size;
         plan->sectors.push_back(entry);
@@ -183,6 +186,7 @@ Outcome Apply(chip::Chip &chip, const Manifest &manifest, const std::vector<uint
     log(Format("install: %u of %u bytes differ, guard scope %s", static_cast<unsigned>(plan.changedBytes), static_cast<unsigned>(plan.regionBytes),
                chip::WriteScopeName(chip.GetWriteScope())));
     uint32_t written = 0;
+    uint32_t sectors = static_cast<uint32_t>(std::count_if(plan.sectors.begin(), plan.sectors.end(), [](const SectorPlan &s) { return s.differs; }));
     for (const OwnedRegion *region : WriteOrder(manifest)) {
         for (const SectorPlan &sector : plan.sectors) {
             if (!sector.differs || sector.start < region->offset || sector.start >= region->offset + region->size)
@@ -196,14 +200,21 @@ Outcome Apply(chip::Chip &chip, const Manifest &manifest, const std::vector<uint
                 log("install: " + outcome.message);
                 return outcome;
             };
-            if (progress)
-                progress("ERASING", written, plan.changedBytes);
+            auto tell = [&](const char *phase, uint32_t inSector) {
+                if (progress)
+                    progress({phase, region->name.c_str(), outcome.sectorsWritten + 1, sectors, written + inSector, plan.changedBytes});
+            };
+            tell("ERASING", 0);
             if (chip::Result r = chip.EraseSector(sector.start); r != chip::Result::OK)
                 return fail("erasing", r);
-            if (progress)
-                progress("WRITING", written, plan.changedBytes);
-            if (chip::Result r = chip.Program(sector.start, data, sector.size); r != chip::Result::OK)
-                return fail("writing", r);
+            tell("WRITING", 0);
+            for (uint32_t done = 0; done < sector.size;) {
+                uint32_t n = std::min(CHUNK, sector.size - done);
+                if (chip::Result r = chip.Program(sector.start + done, data + done, n); r != chip::Result::OK)
+                    return fail("writing", r);
+                done += n;
+                tell(done < sector.size ? "WRITING" : "CHECKING", done);
+            }
             uint32_t difference = 0;
             if (chip::Result r = chip.Verify(sector.start, data, sector.size, &difference); r != chip::Result::OK)
                 return fail("checking", r);
@@ -213,11 +224,14 @@ Outcome Apply(chip::Chip &chip, const Manifest &manifest, const std::vector<uint
                        static_cast<unsigned>(sector.size)));
         }
     }
-    if (progress)
-        progress("CHECKING", 0, plan.regionBytes);
+    uint32_t readBack = 0;
     for (const OwnedRegion &region : manifest.owned) {
         Digest digest{};
-        if (chip::Result r = HashFlash(chip, region.offset, region.size, hash, &digest); r != chip::Result::OK) {
+        auto read = [&](uint32_t done) {
+            if (progress)
+                progress({"READING BACK", region.name.c_str(), 0, 0, readBack + done, plan.regionBytes});
+        };
+        if (chip::Result r = HashFlash(chip, region.offset, region.size, hash, &digest, read); r != chip::Result::OK) {
             outcome.result = r;
             outcome.message = Format("reading %s back failed: %s", region.name.c_str(), chip::ResultName(r));
             log("install: " + outcome.message);
@@ -231,9 +245,8 @@ Outcome Apply(chip::Chip &chip, const Manifest &manifest, const std::vector<uint
             return outcome;
         }
         log(Format("%s: SHA-256 matches the manifest", region.name.c_str()));
+        readBack += region.size;
     }
-    if (progress)
-        progress("CHECKING", plan.regionBytes, plan.regionBytes);
     log(Format("install: done, %u sectors written", static_cast<unsigned>(outcome.sectorsWritten)));
     return outcome;
 }

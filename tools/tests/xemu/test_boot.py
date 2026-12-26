@@ -28,6 +28,8 @@ Cases (profiles: xemu, genuine-ice, openxenium-legacy are the Xenium's; aladdin1
   disk_slow      the same disk throttled to 2 reads a second: no slower
   disk_hung      PROTECTED (5e09241: the manager hung on a disk whose reads hang): the disk throttled to 1 byte a second: no slower
   disk_control   the hung disk under the stock kernel, which reads it: its boot stops after IDENTIFY (the throttle really hangs reads)
+  disc_in_tray   PROTECTED (decision 70): a title's disc in the DVD drive at power-on, and again over a reset: the manager starts, never the disc
+  disc_control   the same disc under the stock kernel, with a dashboard on the disk: the disc's title starts (the disc really is one that boots)
 Every manager case fails on a kernel panic (bug check, unhandled exception, any fatal error before a bank boots; after a stock OXOS bank
 boots with no disk, only its No HDD error 9 is expected). Output: DIR/<profile>/<case>/ and DIR/summary.txt; exit status 0 when every case
 passed.
@@ -42,6 +44,7 @@ TITLE_BANK_SIZE = {"xenium": 0x80000, "aladdin": 0x7E000}
 DISK_THROTTLE = {"disk_blank": "", "disk_slow": ",throttling.iops-total=2", "disk_hung": ",throttling.bps-total=1", "disk_control": ",throttling.bps-total=1"}
 DISK_READY_LIMIT = 30  # seconds from power-on to the manager's READY with a disk attached (about 8 without one)
 NAMES = {3: "Red OXOS", 4: "Blue OXOS", 8: "Orange 512K"}
+DISC_TITLE = "OMOS_FLASH: READY"  # the title on the disc cases' disc: the flash tool, which writes nothing by itself
 ERROR = {"no_manager": 81, "bad_header": 82, "bad_manager": 83}
 
 
@@ -264,6 +267,30 @@ def cold_boots(ctx, profile, where):
     return results
 
 
+def disc_in_tray(ctx, profile, where):
+    chip = H.chip_of(profile)
+    run = H.boot(image(ctx, chip, "a"), where, H.LIST_START + ["wait:5", "reset", "until:READY@120", "wait:5", "shot:after_reset"], profile,
+                 dvd=H.TOOL_ISO, kernel_map=H.FLASHBOOT_DIR[chip], window=ctx.window, timeout=300)
+    why = H.panic(run)
+    if why:
+        return False, why
+    managers, disc, drive = run.serial.count("OMOS manager "), DISC_TITLE in run.serial, "dvd: drive found" in run.serial
+    return managers == 2 and not disc and drive, f"the manager started {managers} of 2 times; the disc's title started: {disc}; DVD drive found: {drive}"
+
+
+def disc_control(ctx, profile, where):
+    """The stock kernel starts the disc in the tray (launch_dvd_at_boot, on by default since OXOS v0.6.11), though the disk has a dashboard."""
+    disk, ini = where + "_disk.img", where + "_oxos_settings.ini"
+    os.makedirs(os.path.dirname(disk), exist_ok=True)
+    open(ini, "wb").write(b"[dashboard]\r\ndashboard_1 = E:\\DASH\\default.xbe\r\n")
+    H.make_disk(disk, [f"{H.DIAG_XBE}=E:\\DASH\\default.xbe", f"{ini}=C:\\OXOS\\oxos_settings.ini"], log=os.path.join(ctx.out, "media.log"))
+    run = H.boot(image(ctx, "xenium", "stock"), where, [f"until:{DISC_TITLE}@120", "wait:2", "shot:disc"], profile, disk=disk, dvd=H.TOOL_ISO,
+                 kernel_map=os.path.dirname(H.STOCK_SERIAL), window=ctx.window, timeout=300)
+    for path in (disk, ini):
+        os.remove(path)
+    return not run.rc and DISC_TITLE in run.serial, f"the disc's title started: {DISC_TITLE in run.serial}"
+
+
 def size_report(ctx, lines):
     """The manager's size in its bank, from the usual image of each chip packed in this run."""
     for chip in ("xenium", "aladdin"):
@@ -294,7 +321,9 @@ CASES = [
     H.Case("disk_slow", manager_case("disk_slow"), standard=XEMU, full=ALL),
     H.Case("disk_hung", manager_case("disk_hung"), standard=XEMU, full=ALL),
     H.Case("disk_control", manager_case("disk_control"), standard=XEMU),
+    H.Case("disc_in_tray", disc_in_tray, standard=XEMU + A, full=ALL),
+    H.Case("disc_control", disc_control, standard=XEMU),
 ]
 
 if __name__ == "__main__":
-    sys.exit(H.suite_main("boot", __doc__, CASES, ["manager", "flashboot", "stock", "images"], extra=size_report))
+    sys.exit(H.suite_main("boot", __doc__, CASES, ["manager", "flashboot", "stock", "images", "flash_tool", "diag"], extra=size_report))

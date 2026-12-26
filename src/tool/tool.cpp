@@ -4,6 +4,7 @@
 // The tools' shared parts (tool.hpp).
 
 #include "tool.hpp"
+#include "../pad_log/pad_log.hpp"
 
 #include <cstdarg>
 #include <cstdio>
@@ -130,6 +131,7 @@ void Leave()
 {
     Log("leaving for the dashboard");
     CloseLog();
+    pad_log::Off();
     xodk::title::ReturnToCaller();
 }
 

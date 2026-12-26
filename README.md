@@ -25,7 +25,7 @@ with its fadas, in the logo and in prose.
 
 | Project | Link | In | What OMOS changed |
 |---|---|---|---|
-| OXOS, the open Xbox BIOS and kernel | [github.com/kooscode/oxos](https://github.com/kooscode/oxos) | every build | a fork ([ChrisGPlugs/oxos](https://github.com/ChrisGPlugs/oxos), branch `omos/xenium-2bl-priming` at `b27a198`, based on v0.6.10; the images are built from it) adds `FLASHBOOT=1`: the 2BL copies the manager from the chip's flash into RAM and the kernel boots it with no hard disk (`OMOS_CHIP` picks the chip); nothing changes in a stock build |
+| OXOS, the open Xbox BIOS and kernel | [github.com/kooscode/oxos](https://github.com/kooscode/oxos) | every build | a fork ([ChrisGPlugs/oxos](https://github.com/ChrisGPlugs/oxos), branch `omos/flashboot-0.6.11` at `5f29fed`, based on v0.6.11; the images are built from it) adds `FLASHBOOT=1`: the 2BL copies the manager from the chip's flash into RAM and the kernel boots it with no hard disk (`OMOS_CHIP` picks the chip); nothing changes in a stock build |
 | XODK, the open SDK for Xbox titles | [github.com/kooscode/xodk](https://github.com/kooscode/xodk) | every build | nothing: OMOS's titles are built with the v0.1.15 release. ChrisGPlugs contributed reading memory units (`console::memory_units`) and `SOURCE_DATE_EPOCH` builds to it |
 | OpenXenium, by Ryzee119 | [github.com/Ryzee119/OpenXenium](https://github.com/Ryzee119/OpenXenium) | Xenium builds | nothing: OMOS drives its registers and banks as the CPLD defines them |
 | Aladdin-Lattice CPLD, by bennydiamond, hosted by Team Resurgent | [github.com/Team-Resurgent/Aladdin-Lattice](https://github.com/Team-Resurgent/Aladdin-Lattice) | Aladdin builds | nothing: OMOS runs on the stock 1 MB CPLD (`1MB_LPCmod_OSSupport`), so other software keeps working on the same chip |
@@ -98,7 +98,7 @@ or damaged title shows an error screen (OMOS codes 80-85; 80-89 is OMOS's range,
 | Boot splash, "ómós" (OXOS's style; generated) | `apps/splash/make_omos_splash.py` → `apps/splash/omos_splash.svg` | GPL-2.0-or-later |
 | Image packer | `tools/omos_pack.py` | GPL-2.0-or-later |
 | xemu test harness and the boot suite | `tools/tests/xemu/harness.py`, `tools/tests/xemu/test_boot.py` | GPL-2.0-or-later |
-| OXOS `FLASHBOOT=1` | OXOS fork, branch `omos/xenium-2bl-priming` (`b27a198`, based on v0.6.10) | GPL-2.0 |
+| OXOS `FLASHBOOT=1` | OXOS fork, branch `omos/flashboot-0.6.11` (`5f29fed`, based on v0.6.11) | GPL-2.0 |
 | Xenium emulation fixes | port to Team Resurgent's ResEmu-X (ChrisGPlugs/xemu), branch `omos/resemu` | LGPL-2.1+ / GPL-2.0 |
 
 ### Run it

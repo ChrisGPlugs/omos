@@ -211,11 +211,12 @@ class Run:
 
 
 def boot(image, where, steps, profile="xemu", props=(), hold=None, drive=None, disk=None, tsop=None, usb_storage=None, kernel_map=None,
-         save_flash=False, window=False, timeout=900, shots=None, chip=None, eeprom=None):
+         save_flash=False, window=False, timeout=900, shots=None, chip=None, eeprom=None, dvd=None):
     """Boots image in xemu-resemu on profile's board and runs steps (XEMU_DOC); where is emptied first. drive: a -drive argument; disk: a raw
     hard disk image; save_flash: the device saves the flash after the run (Run.flash). kernel_map: the boot kernel's build folder, so each
     shot carries its fatal error and bug check codes. chip: the device, when it is not the profile's (a wrong-chip case). eeprom: the
-    console's EEPROM (a synthetic one, never a console's), as where/eeprom.bin, which xemu then uses and changes."""
+    console's EEPROM (a synthetic one, never a console's), as where/eeprom.bin, which xemu then uses and changes. dvd: a disc image in the DVD
+    drive from power-on."""
     if os.path.exists(where):
         shutil.rmtree(where)
     os.makedirs(where)
@@ -236,6 +237,8 @@ def boot(image, where, steps, profile="xemu", props=(), hold=None, drive=None, d
         cmd += ["--xemu-arg=-drive", f"--xemu-arg={drive}"]
     if tsop:
         cmd += ["--tsop", tsop]
+    if dvd:
+        cmd += ["--dvd", dvd]
     if usb_storage:
         cmd += ["--usb-storage", usb_storage]
     if hold:
@@ -246,6 +249,22 @@ def boot(image, where, steps, profile="xemu", props=(), hold=None, drive=None, d
     open(os.path.join(where, "runner.log"), "wb").write(r.stdout)
     time.sleep(0.5)
     return Run(r.returncode, where)
+
+
+def progress_stalls(serial, phases, step=0x10000):
+    """What is wrong with the progress a title told on COM1 ("...: progress: PHASE [WHERE] DONE/TOTAL"), or None: every phase of phases was
+    shown, none went back, and none was told less often than every step bytes."""
+    last, seen = None, []
+    for m in re.finditer(r": progress: ([A-Z ]+?)(?: ([A-Z ]+: SECTOR \d+ OF \d+|MANAGER|BOOT BANK))? (\d+)/(\d+)", serial):
+        phase, where, done, total = m.group(1), m.group(2), int(m.group(3)), int(m.group(4))
+        if last and last[0] == phase and last[1] == total and done < last[2] and done != 0:
+            return f"{phase} went back from {last[2]} to {done}"
+        if step and last and last[0] == phase and last[1] == total and done - last[2] > step:
+            return f"{phase} jumped from {last[2]} to {done}"
+        last = (phase, total, done)
+        seen.append(phase)
+    missing = [phase for phase in phases if phase not in seen]
+    return f"never shown: {missing}" if missing else None
 
 
 def crashes(serial):
@@ -771,13 +790,41 @@ def grab_window(pid, path):
     return False
 
 
+PRESS = 0.15         # seconds a button is held at least, and let go before the next
+PRESS_LIMIT = 10     # seconds a button is held for a title that reports its presses
+
+
 def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
     serial_path = os.path.join(out, "serial.log")
     cursor = 0  # serial.log is searched from here: after the text the last until: step found
 
+    reported_from = 0  # serial.log from the last reset: what was running before it reports no press
+
+    def serial():
+        return open(serial_path, "rb").read().decode("latin-1") if os.path.exists(serial_path) else ""
+
     def press(button):
-        state.setdefault("presses", []).append([button, round(time.time() - t0, 2)])  # since xemu started
-        pad.press(button)
+        """Presses button. OMOS's titles say which presses they took (src/pad_log), so the button is held until its own was: xemu samples the
+        pad once a turn of its window loop, and a press and release within one slow turn never reached the console (decision 71). One not taken
+        in PRESS_LIMIT is a lost press, and fails the run as one. Other titles get a plain press."""
+        start = time.time()
+        record = [button, round(start - t0, 2)]  # since xemu started; then how long until the title took it
+        state.setdefault("presses", []).append(record)
+        log = serial()
+        if log.rfind("PAD: on", reported_from) <= log.rfind("PAD: off", reported_from):
+            pad.press(button)
+            return
+        mark, line, taken = len(log), re.compile(rf"PAD: {button}[\r\n]"), False
+        pad.set(button, True)
+        while not taken and time.time() - start < PRESS_LIMIT and p.poll() is None:
+            time.sleep(0.02)
+            taken = bool(line.search(serial(), mark))
+        record.append(round(time.time() - start, 2) if taken else None)
+        time.sleep(max(0, start + PRESS - time.time()))
+        pad.set(button, False)
+        time.sleep(PRESS)
+        if not taken:
+            raise StepTimeout(f"LOST PRESS: {button}, held {PRESS_LIMIT} s, was not taken by the title")
 
     for step in steps:
         kind, _, arg = step.partition(":")
@@ -840,6 +887,9 @@ def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
                 time.sleep(0.1)
         elif kind == "reset":
             q.warm_reset()
+            reported_from = len(serial())
+        elif kind == "pause":  # the guest, for good: a title that takes no press
+            q.cmd("stop")
         elif kind == "sigstop":
             p.send_signal(signal.SIGSTOP)
         elif kind in ("down", "up"):

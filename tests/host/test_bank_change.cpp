@@ -256,6 +256,29 @@ TEST(BankWriteSurvivesAPowerCutAtEveryWriteAladdin) { CutEverywhere<test::SimAla
 TEST(BankEraseSurvivesAPowerCutAtEveryWriteXenium) { CutEverywhere<test::SimXenium, xenium::Driver>(true); }
 TEST(BankEraseSurvivesAPowerCutAtEveryWriteAladdin) { CutEverywhere<test::SimAladdin, aladdin::Driver>(true); }
 
+// The bar keeps moving through a bank's erase, write and check: no phase goes further than 64 KiB without a word, or backwards.
+TEST(ABankWriteKeepsItsProgressMoving)
+{
+    test::SimXenium sim;
+    xenium::Driver d(sim);
+    chip::Geometry geometry;
+    CHECK(d.QueryChip(&geometry) == Result::OK);
+    const chip::Slot *bank = d.FindSlot(SLOT);
+    std::vector<uint8_t> image(bank->size, 0x5A);
+    std::vector<std::string> phases;
+    uint32_t last = 0;
+    CHECK(bank_change::WriteImage(d, SLOT, image, [&](const char *step, uint32_t done, uint32_t total) {
+        if (phases.empty() || phases.back() != step) {
+            phases.push_back(step);
+            last = 0;
+        }
+        CHECK(total == bank->size && done >= last && done - last <= 0x10000);
+        last = done;
+    }) == Result::OK);
+    CHECK(phases == (std::vector<std::string>{"ERASING", "WRITING", "CHECKING"}));
+    CHECK(last == bank->size);
+}
+
 // PROTECTED (decision 63): settings a newer OMOS wrote are never overwritten without the owner's yes to a reset.
 TEST(NewerSettingsAreNeverOverwritten)
 {

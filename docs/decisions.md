@@ -656,3 +656,28 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
       OMOS without building an SDK first. The fork's branches stay as history.
     - **Size:** the packed manager goes from 403,316 to 415,755 bytes (+12,439); 108,533 bytes of the Xenium's 512 KiB manager bank stay free,
       and 100,341 of the Aladdin's. The screens look the same.
+70. **The boot kernel moves to OXOS v0.6.11** (owner, 2026-12-26): branch `omos/flashboot-0.6.11` (`5f29fed`), the ten OMOS commits on
+    v0.6.11 (`d4aecd2`) and one new. It becomes OMOS's kernel only after the hardware tests on every board model.
+    - **The disc never starts in place of OMOS.** v0.6.11 turned `launch_dvd_at_boot` on by default. FLASHBOOT returns before that setting is
+      read, and the new commit also fixes it off in FLASHBOOT builds. `test_boot` disc_in_tray (PROTECTED) starts the console, and resets it, with
+      a disc in the drive; disc_control shows the same disc does start under the stock kernel.
+    - **Kept from upstream:** the request use-after-free fix (`88ae212`) and the display-mode fix (`572bc7d`).
+    - **Stock is unchanged.** With FLASHBOOT off the kernel is v0.6.11's byte for byte, but for the linker's 4-byte content stamp (three
+      copies), which covers the debug names and so follows one changed function signature.
+    - **Boot bank space:** 27,759 bytes free on the Xenium and 27,819 on the Aladdin (28,213 and 28,258 with v0.6.10); the floor is 16 KiB.
+
+71. **The titles say which presses they took, and the harness holds a button until it hears so** (2026-12-26). Three kinds of run had lost a
+    press in xemu (`docs/testing.md`, "Known failures").
+    - **Cause, by the code:** xemu works through all waiting input events and then reads the pad once a turn of its window loop, and XODK
+      keeps only the pad's newest report. A press and release within one slow turn, or while the title is busy, therefore leave no trace. The
+      harness's presses lasted 0.15 s.
+    - **What:** `src/pad_log/` prints `PAD: A` on the debug output; it takes no event and changes nothing the title does. The harness holds
+      the button until then, and fails the run as `LOST PRESS` after 10 s. A press is never sent twice. Titles without the report (a stock
+      OXOS) get the 0.15 s press as before.
+    - **Tests:** `test_harness` presses and lost_press.
+
+72. **The progress bar moves through every step** (2026-12-26). The flash tool's bar changed only between sectors, and named neither the region
+    nor the sector; now it shows the phase, the region and the sector ("BOOT BANK: SECTOR 3 OF 12") and moves every 16 KiB, through the
+    reading back too. The manager's bar stood still through a whole bank's erase; it now moves every 64 KiB. Tests: the host tests
+    (InstallWritesOnlyWhatDiffersInOmosRegions, ABankWriteKeepsItsProgressMoving), `test_flash_tool` (every installing case) and
+    `test_manager` copy_verify.

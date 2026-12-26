@@ -32,6 +32,7 @@
 #include "../../src/files/files.hpp"
 #include "../../src/hdd_security/console/adapter.hpp"
 #include "../../src/install/install.hpp"
+#include "../../src/pad_log/pad_log.hpp"
 #include "../../src/report/report.hpp"
 #include "../../src/facts/facts.hpp"
 #include "screen.hpp"
@@ -130,6 +131,8 @@ banks::Progress MakeProgress(const char *title)
     return [](const char *step, uint32_t done, uint32_t total) {
         view.workStep = step;
         view.workFraction = total ? static_cast<float>(done) / static_cast<float>(total) : 0;
+        if (done % 0x10000 == 0)  // for the tests, which check that the bar keeps moving
+            std::printf("OMOS: progress: %s %lu/%lu\n", step, static_cast<unsigned long>(done), static_cast<unsigned long>(total));
         Clock::time_point now = Clock::now();
         if (now - lastFrame >= std::chrono::milliseconds(33)) {
             screen::Draw(view);
@@ -310,7 +313,10 @@ void Boot(uint8_t slot)
     view.workFraction = 1;
     screen::Draw(view);
     screen::Draw(view);
-    chip::Result r = console::BootSlot(*device, slot, console::Restart::RESET, [] { gamepad::Stop(); });
+    chip::Result r = console::BootSlot(*device, slot, console::Restart::RESET, [] {
+        pad_log::Off();
+        gamepad::Stop();
+    });
     view.mode = screen::Mode::LIST;
     Notice(false, "Bank not selected: not restarting", std::string(chip::ResultName(r)) + (device->Faulted() ? "; turn the console off yourself" : ""));
 }
@@ -1589,6 +1595,7 @@ bool NextEvent(gamepad::ButtonEvent *event)
 {
     if (!gamepad::NextButtonEvent(event))
         return false;
+    pad_log::Taken(*event);
     size_t index = static_cast<size_t>(event->button);
     if (index < gamepad::BUTTON_COUNT)
         held[index] = event->pressed;

@@ -46,6 +46,9 @@ bool Mark(settings::Settings *settings, const std::vector<uint8_t> &slots);
 // Called as bytes are done, with the step's name.
 using Progress = std::function<void(const char *step, uint32_t done, uint32_t total)>;
 
+// Erases flash [offset, offset + size), 64 KiB at a time (both 64 KiB-aligned), telling progress before each piece. Checks nothing itself.
+[[nodiscard]] chip::Result EraseWithProgress(chip::Chip &chip, uint32_t offset, uint32_t size, const Progress &progress);
+
 // Step 2 of a write: the user bank slot erased, programmed with image (exactly its size) and compared with it.
 [[nodiscard]] chip::Result WriteImage(chip::Chip &chip, uint8_t slot, const std::vector<uint8_t> &image, const Progress &progress = nullptr);
 

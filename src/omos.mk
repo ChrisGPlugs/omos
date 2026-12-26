@@ -27,8 +27,8 @@ OMOS_INSTALL_SOURCES := $(OMOS_SRC)/install/install.cpp
 # What the XODK UI tools share (the diagnostic; the flash tool keeps its own copy for now): their log, dialogs and questions.
 OMOS_TOOL_SOURCES := $(OMOS_SRC)/tool/tool.cpp
 # The screens' shared parts (XODK's widgets): the console's facts for the information panel, and the tools' screen (an information
-# panel, tabs and hints, as the manager's).
-OMOS_SCREEN_SOURCES := $(OMOS_SRC)/facts/facts.cpp $(OMOS_SRC)/layout/layout.cpp
+# panel, tabs and hints, as the manager's), and the report of the presses taken, for the tests.
+OMOS_SCREEN_SOURCES := $(OMOS_SRC)/facts/facts.cpp $(OMOS_SRC)/layout/layout.cpp $(OMOS_SRC)/pad_log/pad_log.cpp
 # The EEPROM and hard disk security libraries (docs/libraries_plan.md): their portable parts, which the host tests take, and
 # with their console adapters, what a title adds to $(OMOS_CONSOLE_SOURCES).
 OMOS_LIBRARY_SOURCES := $(OMOS_SRC)/secure/secure.cpp $(OMOS_SRC)/eeprom/eeprom.cpp $(OMOS_SRC)/eeprom/service.cpp \
