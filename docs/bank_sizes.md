@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 OMOS contributors -->
 # 512 KiB and 1 MiB banks from the console
 
-**Status: approved (2026-12-24), all questions answered (section 10), and built on the branch `omos/bank-sizes` (decision 68, which
+**Status: approved (2026-12-24), all questions answered (section 10), and built, released in 0.1.2 (decision 68, which
 supersedes 58). Tested in xemu; the hardware test is still to come.** What changed: OMOS picks the bank itself and moves images when it has to (sections 2 to 5).
 
 The aim: write and boot 512 KiB and 1 MiB BIOS images on Xenium-family chips from the console, without losing a bank by surprise and

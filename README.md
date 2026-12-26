@@ -159,12 +159,12 @@ applies: back it up into the modchip, restore it to this console (a copy of the 
 finish a removal, and save a copy to the hard disk. Each asks first; B answers no. The 1 MB Aladdin keeps no backup in its settings
 ([`docs/decisions.md`](docs/decisions.md) 48-49).
 
-**Bank sizes** (since the bank-size milestone; not in 0.1.0 or 0.1.1, which take 256 KiB only). A Xenium's user megabyte holds BIOS images of
+**Bank sizes** (since 0.1.2; 0.1.0 and 0.1.1 take 256 KiB only). A Xenium's user megabyte holds BIOS images of
 256 KiB, 512 KiB and 1 MiB, and the file's size decides the bank: pick the file, and OMOS finds the place. When there is room, but not in
 one piece, it moves one 256 KiB image, with its name, hash and auto-boot. When there is not enough room, it lists the images and you tick
 what to remove. Then one question shows the whole plan, naming every image that is lost, with NO selected first. The 1 MB Aladdin has one
 256 KiB bank and refuses other sizes. The rules are in [`docs/bank_sizes.md`](docs/bank_sizes.md), the decision is 68. Tested in xemu
-and, as build 0.1.2, on an OpenXenium and a genuine Xenium-ICE.
+and on an OpenXenium and a genuine Xenium-ICE.
 
 How long it takes (OpenXenium, 0.1.2): moving a 256 KiB image about 9 s, writing 512 KiB about 18 s, writing 1 MiB 28 to 36 s. Empty space
 (0xFF) is not programmed, so the time follows the data in the file; a completely full 1 MiB image is estimated at 45 s. Leave the console on
