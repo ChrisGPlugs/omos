@@ -686,3 +686,13 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     and the manager then sometimes hangs as its graphics start ([`testing.md`](testing.md), "Known one-off failures"). The cause is in xemu's
     reset together with the order of XODK's start, not in OMOS or its boot kernel: the old and the new kernel hang alike. Neither xemu nor XODK is
     changed here; fixes for both could be offered upstream later.
+
+74. **The GPU draws the manager's logo** (owner, 2026-12-26: tried first, with one 720p picture as the fallback). It replaces the two PNG
+    pictures, 640 x 104 and 960 x 156, of which each console showed the one for its screen.
+    - **How:** `make_omos_splash.py --shapes` writes the splash's own outlines as `apps/manager/logo_shapes.hpp`; `logo.cpp` fills them and
+      draws their edges with sides that fade out over a pixel, as XODK's shapes have no anti-aliasing. A host check keeps the two in step.
+    - **Movement:** the letters fade in and the fadas light up, 0.8 s in all, while the manager is already usable. Then only the glow
+      behind the fadas pulses, slowly; it keeps still while an operation runs, when frames come late.
+    - **Size:** the packed manager goes from 416,550 to 352,209 bytes (-64,341), as XODK's picture loader, which nothing else used, goes
+      too. 172,079 bytes of the Xenium's manager bank are free, and 163,887 of the Aladdin's.
+    - **Checked in xemu** at 640 x 480 and 1280 x 720 beside the old logo. Still to come: a look on a console.

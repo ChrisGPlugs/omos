@@ -5,8 +5,10 @@
 black, the green glowing element fading in last, and a bracketed tagline.
 
 usage: make_omos_splash.py [OUT.svg]        (default: omos_splash.svg beside this script)
-       make_omos_splash.py --logo OUT.svg  the manager's logo: the end picture's letters and tagline on a transparent
-                                           640 x 104 strip (drawn into PNG files at 640 x 104 and 960 x 156 for the manager)
+       make_omos_splash.py --logo OUT.svg    the manager's logo as a picture: the end picture's letters and tagline on a transparent
+                                             640 x 104 strip
+       make_omos_splash.py --shapes OUT.hpp  the same logo as outlines (apps/manager/logo_shapes.hpp), which the manager's logo.cpp
+                                             has the GPU draw
 
 OXOS builds it into its boot bank: make -C OXOS/kernel flashboot SPLASH=<path to omos_splash.svg> (tools/svg_splash.py turns it into the kernel's vector
 scene). Only what that converter supports is used: paths with lines and quadratic curves, polygons, circles, linear gradients, Gaussian-blur glows, strokes.
@@ -15,7 +17,9 @@ The animation follows OXOS's (data-oxos-phase): the first picture has the accent
 Layout in OXOS's 1280x800 design space (scaled by 0.75 into 640x480, as its splash): letters on a baseline at y 428 with an x-height of 108, the accents
 above the two o's, the tagline below.
 """
+import math
 import os
+import re
 import sys
 
 BASE, XH = 428.0, 108.0          # baseline, x-height
@@ -168,7 +172,6 @@ def build():
 
 def build_logo():
     """The splash's end picture, cropped to the letters and the tagline (screen y 130-310), on a 640 x 104 strip."""
-    import re
     svg = build()
     svg = svg.replace('<rect width="640" height="480" fill="#000000"/>\n', "")
     svg = re.sub(r'<!-- The start picture.*?</g>\n', "", svg, flags=re.S)
@@ -179,9 +182,175 @@ def build_logo():
     return svg.replace('aria-label="OMOS"', 'aria-label="OMOS logo"', 1)
 
 
+# --- The logo as outlines for the manager
+
+LOGO_SCALE = 0.75 * 104 / 180                # design units to the logo's (640 x 104)
+LOGO_TOP = (130 - 240) / 0.75 + 400          # the design y at the logo's top edge
+STEPS = 5                                    # chords of a quadratic curve
+UNIT = 32                                    # the header's numbers are 32nds of a logo unit
+
+
+def flatten(d, place):
+    """The outlines of an SVG path of M, H, V, L, Q and Z (absolute), each a list of points put through place, and whether it is closed."""
+    out, points = [], []
+    x = y = 0.0
+    for command, rest in re.findall(r"([MHVLQZ])([^MHVLQZ]*)", d):
+        n = [float(v) for v in re.findall(r"-?[0-9.]+", rest)]
+        if command == "Z":
+            if len(points) > 1 and points[-1] == points[0]:
+                points.pop()
+            out.append((points, True))
+            points = []
+            continue
+        if command == "M":
+            if points:
+                out.append((points, False))
+            points = []
+            x, y = n
+        elif command == "H":
+            x = n[0]
+        elif command == "V":
+            y = n[0]
+        elif command == "L":
+            x, y = n
+        else:
+            for i in range(0, len(n), 4):
+                x0, y0 = x, y
+                cx, cy, x, y = n[i:i + 4]
+                for k in range(1, STEPS):
+                    t = k / STEPS
+                    points.append(((1 - t) ** 2 * x0 + 2 * t * (1 - t) * cx + t * t * x, (1 - t) ** 2 * y0 + 2 * t * (1 - t) * cy + t * t * y))
+                points.append((x, y))
+            continue
+        points.append((x, y))
+    if points:
+        out.append((points, False))
+    return [([place(px, py) for px, py in line], closed) for line, closed in out]
+
+
+def halo_profile(steps, reach):
+    """The big glow's strength from its middle outwards: a disc of radius 54 blurred by 26 (the SVG's halo), at steps + 1 distances up to reach."""
+    radius, sigma, values = 54.0, 26.0, []
+    for i in range(steps + 1):
+        d, total = reach * i / steps, 0.0
+        for a in range(48):
+            for b in range(24):
+                r, angle = radius * (b + 0.5) / 24, 2 * math.pi * a / 48
+                total += r * math.exp(-((r * math.cos(angle) - d) ** 2 + (r * math.sin(angle)) ** 2) / (2 * sigma * sigma))
+        values.append(total * (radius / 24) * (2 * math.pi / 48) / (2 * math.pi * sigma * sigma))
+    return [max(0.0, v - values[-1]) for v in values]
+
+
+def build_shapes():
+    k = LOGO_SCALE
+
+    def place(x, y):
+        return round((320 + (x - 640) * k) * UNIT), round((y - LOGO_TOP) * k * UNIT)
+
+    o1, w_o = letter_o(0.0)
+    m, w_m = letter_m(w_o + GAP)
+    o2, _ = letter_o(w_o + w_m + 2 * GAP)
+    s_x = 2 * w_o + w_m + 3 * GAP
+    s_scale = XH / (S_Y1 - S_Y0)
+    shift = 640.0 - (s_x + S_W * s_scale) / 2
+    letters = [flatten(d, lambda x, y: place(x + shift, y)) for d in (o1, m, o2)]
+    letters.append(flatten(OXOS_S, lambda x, y: place(shift + s_x + (x - S_X0) * s_scale, TOP + (y - S_Y0) * s_scale)))
+    centres = [shift + w_o / 2, shift + w_o + w_m + 2 * GAP + w_o / 2]
+    accents = [[place(*map(float, pair.split(","))) for pair in accent(c).split()] for c in centres]
+
+    text, size = "OPEN MODCHIP OS", 1.1
+    width = ((len(text) - 1) * ADVANCE + CELL_W) * size
+    x0 = 640.0 - width / 2
+    strokes = []
+    for i, ch in enumerate(text):
+        for stroke in GLYPHS.get(ch, []):
+            strokes += flatten(stroke, lambda x, y: place(x0 + (i * ADVANCE + x) * size, 472.0 + y * size))
+    left, right, top, bottom, half = x0 - 26, x0 + width + 26, 470.0, 490.6, 0.85
+    brackets = [([place(x + 4.6 * way, top + half), place(x + half * way, top + half), place(x + half * way, bottom - half), place(x + 4.6 * way, bottom - half)],
+                 False) for x, way in ((left, 1), (right, -1))]
+
+    points, lines = [], []
+
+    def add(outlines):
+        start = len(lines)
+        for line, closed in outlines:
+            lines.append((len(points), len(line), closed))
+            points.extend(line)
+        return start, len(lines) - start
+
+    groups = [("LETTER", add(letter)) for letter in letters] + [("ACCENT", add([(a, True)])) for a in accents]
+    groups += [("TAGLINE", add(strokes)), ("BRACKETS", add(brackets))]
+    reach = 116.0
+    profile = halo_profile(12, reach)
+
+    def rows(items, per):
+        return "\n".join("    " + " ".join(items[i:i + per]) for i in range(0, len(items), per))
+
+    halo = [place(c, TOP - 38) for c in centres]
+    return f"""// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: 2026 OMOS contributors
+//
+// The manager's logo as outlines, written by apps/splash/make_omos_splash.py --shapes; edit that, not this. Lengths are in
+// 1/{UNIT} of a unit on the logo's 640 x 104 strip.
+
+#pragma once
+
+#include <cstdint>
+
+namespace omos::logo::shapes {{
+
+constexpr float UNIT = 1.0f / {UNIT};
+
+struct Point {{
+    int16_t x, y;
+}};
+
+struct Line {{
+    uint16_t first;  // in POINTS
+    uint8_t count;
+    bool closed;
+}};
+
+enum class Part : uint8_t {{ LETTER, ACCENT, TAGLINE, BRACKETS }};
+
+struct Group {{
+    Part part;
+    uint8_t first, count;  // in LINES
+}};
+
+constexpr Point POINTS[] = {{
+{rows([f"{{{x}, {y}}}," for x, y in points], 10)}
+}};
+
+constexpr Line LINES[] = {{
+{rows([f"{{{a}, {n}, {'true' if c else 'false'}}}," for a, n, c in lines], 8)}
+}};
+
+constexpr Group GROUPS[] = {{
+{rows([f"{{Part::{part}, {a}, {n}}}," for part, (a, n) in groups], 4)}
+}};
+
+// The gradients' ends, top and bottom, in units: the letters' metal and the accents' green.
+constexpr float METAL_TOP = {(TOP - 66 - LOGO_TOP) * k:.3f}f, METAL_BOTTOM = {(BASE - LOGO_TOP) * k:.3f}f;
+constexpr float GREEN_TOP = {(TOP - 62 - LOGO_TOP) * k:.3f}f, GREEN_BOTTOM = {(TOP - 14 - LOGO_TOP) * k:.3f}f;
+
+// The outlines' and strokes' widths, and the accents' own glow (its blur), in units.
+constexpr float OUTLINE_WIDTH = {2 * k:.3f}f, TAGLINE_WIDTH = {1.75 * size * k:.3f}f, BRACKET_WIDTH = {2 * half * k:.3f}f, GLOW_BLUR = {7 * k:.3f}f;
+
+// The big glow behind each accent: its middles, how far it reaches, and its strength at even steps outwards.
+constexpr Point HALOS[] = {{{{{halo[0][0]}, {halo[0][1]}}}, {{{halo[1][0]}, {halo[1][1]}}}}};
+constexpr float HALO_REACH = {reach * k:.3f}f, HALO_ALPHA = 0.38f;
+constexpr float HALO_PROFILE[] = {{{", ".join(f"{v:.3f}f" for v in profile)}}};
+
+}}  // namespace omos::logo::shapes
+"""
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--logo":
         out, text = sys.argv[2], build_logo()
+    elif len(sys.argv) == 3 and sys.argv[1] == "--shapes":
+        out, text = sys.argv[2], build_shapes()
     else:
         out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "omos_splash.svg")
         text = build()

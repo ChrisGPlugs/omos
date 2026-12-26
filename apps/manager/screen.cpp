@@ -13,6 +13,7 @@
 #include <xodk.hpp>
 
 #include "../../src/pad_log/pad_log.hpp"
+#include "logo.hpp"
 #include "version.hpp"
 
 namespace omos::screen {
@@ -25,19 +26,8 @@ using Button = xodk::input::gamepad::Button;
 using ui::Colour;
 using ui::Rect;
 
-// The logo (apps/splash/make_omos_splash.py --logo, drawn into PNG files at both screen sizes), built into the XBE.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wc23-extensions"  // #embed: standard C23, a Clang extension in C++23
-constexpr unsigned char LOGO_480[] = {
-#embed "omos_logo_480.png"
-};
-constexpr unsigned char LOGO_720[] = {
-#embed "omos_logo_720.png"
-};
-#pragma clang diagnostic pop
-
 constexpr float HEIGHT = 480;
-constexpr float LOGO_WIDTH = 640, LOGO_HEIGHT = 104;
+constexpr float LOGO_WIDTH = 640;     // logo.hpp
 constexpr float MARGIN = 20;           // the screen's edges
 constexpr float GAP = 12;              // between the information panel and the tabs
 constexpr float TOP = 108;             // under the logo
@@ -49,7 +39,6 @@ constexpr float REPORT_LINE_H = 14;
 
 struct State {
     bool open = false;
-    canvas::Texture *logo = nullptr;
     ui::TabsState tabs;                 // the tabs' slide
     ui::ListState banks;                // the bank list's scroll and selection bar
     ui::ListState menu;                 // the tools and copy-target menus
@@ -711,27 +700,6 @@ void DrawHints(const View &view)
     ui::DrawHints(MARGIN + 10, HINTS_Y, hints);
 }
 
-void MakeLogo()
-{
-    bool large = canvas::GetOutputHeight() > static_cast<int>(HEIGHT);
-    xodk::graphics::image::Image image;
-    xodk::graphics::image::LoadResult loaded = large ? xodk::graphics::image::LoadFromMemory(LOGO_720, sizeof(LOGO_720), &image)
-                                                     : xodk::graphics::image::LoadFromMemory(LOGO_480, sizeof(LOGO_480), &image);
-    if (loaded != xodk::graphics::image::LoadResult::SUCCESS)
-        return;
-    state.logo = canvas::CreateTexture(static_cast<int>(image.width), static_cast<int>(image.height), image.pixels.data(), canvas::Filter::LINEAR);
-}
-
-void DrawLogo()
-{
-    if (state.logo == nullptr)
-        return;
-    // A slow breath of light, as the old screen's glow.
-    float pulse = 0.92f + 0.08f * std::sin(ui::GetTime() * 1.6f);
-    canvas::DrawTexture(state.logo, Rect{(ScreenArea().w - LOGO_WIDTH) / 2, 2, LOGO_WIDTH, LOGO_HEIGHT}, Colour{pulse, pulse, pulse, 1},
-                        canvas::Blend::BLEND);
-}
-
 }  // namespace
 
 const char *ToolName(int tool)
@@ -771,14 +739,12 @@ bool Open()
     if (!ui::Open(OmosTheme()))
         return false;
     state.open = true;
-    MakeLogo();
+    logo::Open();
     return true;
 }
 
 void Close()
 {
-    canvas::DestroyTexture(state.logo);
-    state.logo = nullptr;
     ui::Close();
     state.open = false;
 }
@@ -801,7 +767,7 @@ void Draw(const View &view)
         return;
     pad_log::Frame();
     ui::BeginFrame();
-    DrawLogo();
+    logo::Draw((ScreenArea().w - LOGO_WIDTH) / 2, 2, view.mode == Mode::WORKING);
     DrawInfo(view);
     DrawTabs(view);
     DrawOverlay(view);

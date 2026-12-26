@@ -47,7 +47,7 @@ writes `DIR/<profile>/<case>/` (serial.log, xemu.log, screenshots, state.json) a
 ```
 tests/host/                    host tests (C++23, no framework): test_xenium, test_aladdin, test_settings, test_settings_backup, test_bank_change,
                                test_records, test_bankplan, test_install, test_eeprom, test_eeprom_service, test_hdd, test_report, test_memory_units (XODK's
-                               memory-unit reader on a fake unit); check_settings_format.py, check_manifest_regions.py,
+                               memory-unit reader on a fake unit); check_settings_format.py, check_manifest_regions.py, check_logo_shapes.py,
                                check_fatx_names.py
 tools/tests/xemu/harness.py    the shared part: paths, builds, profiles, boot() (each run in its own xemu process), the suite runner,
                                the xemu runner and virtual pad, FATX media, the coloured bank images
