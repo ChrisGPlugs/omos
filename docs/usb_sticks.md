@@ -12,7 +12,20 @@ own FATX format.
 - OMOS reads FAT16, FAT32 and exFAT, next to FATX. **It never writes to a stick.** The new code has no write call at all.
 - The file browser stays as it is; a PC stick is one more place in its list.
 - A damaged stick gives a message, never a hang or a wrong file.
-- It adds about 12 KB to the packed manager.
+- It adds about 12 KB to the packed manager, 7 KB with `-Oz`.
+
+**Size of each format** (throwaway code, packed bytes added to the manager, measured 2026-12-26):
+
+| Formats | As built now | With `-Oz` |
+|---|---:|---:|
+| exFAT only | 9,907 | 5,688 |
+| FAT32 only | 10,326 | 5,990 |
+| FAT16 only | 10,575 | 6,030 |
+| FAT16 + FAT32 | 10,660 | 6,107 |
+| FAT32 + exFAT | 11,492 | 6,756 |
+| all three | 11,859 | 6,968 |
+
+Most of it is shared: partitions, following clusters, listing. So all three cost about 2 KB more than exFAT alone.
 
 ## 1. What is read
 
@@ -97,7 +110,7 @@ Some sticks may never be listed, as the console's USB driver takes only certain 
 
 ## 7. Open questions
 
-1. **FAT16 as well?** It is a few lines beside FAT32, and small old sticks use it. *Recommended: yes.*
+1. **FAT16 as well?** It adds under 400 bytes beside FAT32 and exFAT, and small old sticks use it. *Recommended: yes.*
 2. **PC sticks in the flash tool too?** It uses the same file code, so it comes with it. *Recommended: yes, with its own test.*
 3. **Install mtools on this PC** for the FAT tests? It needs `sudo apt install mtools`, which the owner runs. Without it the tests' own writer makes
    the FAT images' files too. *Recommended: yes.*
