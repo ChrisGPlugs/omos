@@ -681,3 +681,8 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     reading back too. The manager's bar stood still through a whole bank's erase; it now moves every 64 KiB. Tests: the host tests
     (InstallWritesOnlyWhatDiffersInOmosRegions, ABankWriteKeepsItsProgressMoving), `test_flash_tool` (every installing case) and
     `test_manager` copy_verify.
+
+73. **The harness resets xemu only while the 3D engine has no interrupt pending** (2026-12-26). xemu's reset leaves such an interrupt pending,
+    and the manager then sometimes hangs as its graphics start ([`testing.md`](testing.md), "Known one-off failures"). The cause is in xemu's
+    reset together with the order of XODK's start, not in OMOS or its boot kernel: the old and the new kernel hang alike. Neither xemu nor XODK is
+    changed here; fixes for both could be offered upstream later.

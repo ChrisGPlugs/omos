@@ -149,6 +149,17 @@ on COM1), and the harness holds the button until it reads that, or fails the run
 [button, seconds since xemu started, seconds until the title took it]. Checked 2026-12-26 by holding xemu still for 0.4 s around each
 press: of 20 presses of 0.15 s none arrived, of 20 held until taken all did.
 
+**The manager stuck after a reset (found 2026-12-26, decision 73).** In the full tier `test_settings` newer_backup (genuine-ice) hung after its
+reset: the manager had read its settings and never drew its screen. xemu's reset of the GPU clears the other engines' pending interrupts but not
+the 3D engine's, so a reset while one was pending left it waiting for the next title. XODK switches the GPU's interrupt on just before its
+handler accepts any, and the processor then sometimes never gets past the repeating interrupt. Forced on purpose, 3 of 37 resets hung with the
+OXOS v0.6.11 boot kernel and 4 of 74 with the v0.6.10 one, so it is not the new kernel's. The harness now resets only while no such interrupt is
+pending (`pause_between_gpu_interrupts`): 160 of 160 resets then started. A console's reset is a reset of the whole GPU, so this is not
+expected there; it was not measured on one.
+
+**A crash code read from the wrong kernel (2026-12-26).** `test_boot` disk_control starts the stock kernel, but its crash code was looked up in the
+OMOS boot kernel's map, and there lay log text ("s", a new line, "ha"). It uses the stock kernel's map now.
+
 **The hard disk security test without its title (2026-12-26).** `test_hdd_security` failed in the standard tier (8 of 12 checks): the tier never
 built its title, and had passed on a disc image left from an earlier build. The tier builds it now (`hdd_title`).
 

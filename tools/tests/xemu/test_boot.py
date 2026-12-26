@@ -202,7 +202,8 @@ def manager_case(case):
             subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", disk, "10G"], check=True, timeout=60)
             drive = f"index=0,media=disk,file={disk}{DISK_THROTTLE[case]}"
         tsop = ctx.images.file(0) if case == "boot_tsop" else None
-        run = H.boot(image(ctx, chip, key), where, steps, profile, hold=hold, drive=drive, tsop=tsop, kernel_map=H.FLASHBOOT_DIR[chip],
+        kernel = os.path.dirname(H.STOCK_SERIAL) if key == "stock" else H.FLASHBOOT_DIR[chip]  # its map: another's names the wrong variables
+        run = H.boot(image(ctx, chip, key), where, steps, profile, hold=hold, drive=drive, tsop=tsop, kernel_map=kernel,
                      window=ctx.window, timeout=300)
         return (judge_xenium if chip == "xenium" else judge_aladdin)(case, ctx.images, run)
     return fn

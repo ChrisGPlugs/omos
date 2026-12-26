@@ -562,6 +562,7 @@ freeze, so a test must count it as a failure, never run it again.
 DEFAULT_XEMU = os.path.abspath(os.environ.get("OMOS_XEMU") or os.path.join(WS, "xemu-resemu", "build", "qemu-system-i386"))
 QMP_TIMEOUT = 60  # seconds without an answer: xemu froze (as OXOS's tests; with a window xemu sometimes answers after 15 s)
 GPU_DRAIN = 0.1  # seconds between pausing the guest and reading its picture (take_shot)
+PGRAPH_INTR = 0xFD400100  # the NV2A 3D engine's pending interrupts
 PROBE_TIMEOUT = 15  # seconds the diagnosis waits for QMP to answer its probe
 
 
@@ -616,12 +617,28 @@ class Qmp:
     def hmp(self, line):
         return self.cmd("human-monitor-command", **{"command-line": line}).get("return", "")
 
+    def pause_between_gpu_interrupts(self):
+        """Pauses the guest while the 3D engine has no interrupt pending. xemu's reset of the GPU clears the other engines' pending interrupts
+        and not this one's (a console's reset clears them all), and XODK switches the GPU's interrupt on before its handler takes any: a title
+        started after such a reset sometimes never gets past that (decision 73: 7 of 111 resets made at such a moment, on two
+        boot kernels)."""
+        deadline = time.time() + 10
+        while True:
+            self.cmd("stop")
+            time.sleep(GPU_DRAIN)  # the engine finishes what it was given, which may raise one
+            if self.words(PGRAPH_INTR, 1)[0] == 0:
+                return
+            if time.time() > deadline:
+                raise RuntimeError("the 3D engine's interrupt stayed pending for 10 s")
+            self.cmd("cont")
+            time.sleep(0.005)
+
     def warm_reset(self):
         """The SMC's reset (its register 2 = 1, SMBus address 0x10), through the SMBus controller's ports at 0xC000. Not QMP's system_reset:
         ResEmu-X takes a reset from the host for a power cycle, which clears the chip's bank. The guest is stopped meanwhile, so its own SMBus
         cycles do not mix in."""
         before = self.resets
-        self.cmd("stop")
+        self.pause_between_gpu_interrupts()
         # The device's address (write), its register, the value, then the start of a byte-data cycle.
         for port, value in ((0xC004, 0x20), (0xC008, 0x02), (0xC006, 0x01), (0xC002, 0x0A)):
             self.hmp(f"o /b {port:#x} {value:#x}")
