@@ -12,8 +12,9 @@ ROM dumps.
 |---|---|
 | <img src="docs/images/banks.png" alt="The bank list with a 512 KiB BIOS beside two of 256 KiB" width="400"><br>The bank list: a 512 KiB BIOS beside two of 256 KiB, one set to auto-boot | <img src="docs/images/tools.png" alt="The tools menu" width="400"><br>The tools for a bank |
 | <img src="docs/images/plan.png" alt="The plan question, with NO selected" width="400"><br>Adding a BIOS: the plan is shown first, with NO selected | <img src="docs/images/pick.png" alt="The list of images to remove" width="400"><br>Not enough room: you choose what to remove |
+| <img src="docs/images/web.png" alt="The web page, asking before it replaces a bank" width="400"><br>The same from a browser, when the web server is on: the plan first | |
 
-OMOS 0.1.2 in the xemu emulator, with OXOS test images in the banks.
+OMOS 0.2.0 in the xemu emulator, with OXOS test images in the banks.
 
 ## About the name
 
