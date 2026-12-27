@@ -237,6 +237,8 @@ genuine Xenium-ICE, Aladdin 1 MB), with the release images:
    outside OMOS's regions; the restart comes up in the manager.
 2. **Boot** each user bank and the TSOP (console flash) row; a reset returns to the same bank. Look for: on the OpenXenium, every bank
    boots the first time (stale nibble, decision 34).
+   **Not tested on any console yet: booting the TSOP** (as of 2026-12-27; no test console is set up for it). It is covered in xemu only
+   (`test_boot` boot_tsop); release notes must say so until it has run on hardware.
 3. **Settings**: rename a bank, set a default, cold-boot (power off at the wall), check both survived; repeat once (slot alternation,
    decision 45). On the genuine Xenium-ICE this is the 0.0.9 bug (decision 35).
 4. **Memory units**: write a bank from each of the 8 MB, 1 GB and 4 GB units (one formatted by a dashboard, one by another formatter,
