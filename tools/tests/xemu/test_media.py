@@ -18,12 +18,18 @@ Cases (Xenium: the image with slots 3, 4 and 8; Aladdin: its one user bank, slot
                    entries: listed (the slots skipped, with a note), written from
   mu_damaged       a memory unit whose top folder's first entry has bytes no FATX name has, and no folder elsewhere: the browser says why,
                    nothing written
+  stick_fat32, stick_exfat, stick_fat16  a stick formatted as a PC does (an MBR; exFAT: a GPT) in the same port, with the image scattered (FAT) or in
+                   one piece (exFAT): listed, written from, booted; the stick keeps every byte
+  stick_ntfs       a stick with NTFS: the browser says to use FAT32 or exFAT, nothing written
+  stick_pulled     a stick pulled out while its 512 KiB image is read: an error, nothing written, and the manager goes on
 Output: DIR/<profile>/<case>/ and DIR/summary.txt; exit status 0 when every case passed.
 """
 import os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import harness as H  # noqa: E402
+import pc_sticks  # noqa: E402
 from test_boot import image  # noqa: E402
 
 # Per chip: (the bank written, the slot whose image the disk holds, its file name, a file no bank takes and its size), and the memory unit's (bank, slot, name).
@@ -50,6 +56,31 @@ MU_STEPS = H.LIST_START + [
     "until:boot slot 3@15"] + H.BOOTED_STEPS
 DAMAGED_STEPS = H.LIST_START + ["tool:ADD A BIOS", "until:sources MEMORY UNIT@30", "press:A", "until:is not a FATX folder@30", "wait:0.5",
                                 "shot:damaged", "press:BACK"]
+
+STICK_STEPS = [s.replace("MEMORY UNIT", "USB STICK") for s in MU_STEPS]
+NTFS_STEPS = H.LIST_START + ["tool:ADD A BIOS", "until:sources USB STICK@30", "press:A", "until:use FAT32 or exFAT@30", "wait:0.5", "shot:ntfs", "press:BACK"]
+PULLED_STEPS = H.LIST_START + ["tool:ADD A BIOS", "until:sources USB STICK@30", "press:A", "press:A", "press:A", "until:\\OMOS\\BIOS: 1 items@20",
+                               "press:A", "unplug", "until:: not read (@60", "wait:1", "shot:pulled", "press:A", "wait:1", "shot:after", "press:BACK"]
+
+
+def stick(ctx, chip, case, where):
+    """The PC-formatted stick for case."""
+    _, slot, name = MU[chip]
+    path = where + "_stick.img"
+    if case == "stick_ntfs":
+        pc_sticks.make_stick(path, "fat32", {}, "mbr", cluster=512)
+        with open(path, "r+b") as f:
+            f.seek(pc_sticks.PART_START * pc_sticks.SECTOR + 3)
+            f.write(b"NTFS    ")
+        return path
+    data = open(ctx.images.file(slot), "rb").read()
+    if case == "stick_pulled":
+        data = data * 2 if chip == "xenium" else data
+    name = "OMOS/BIOS/" + name
+    if case == "stick_exfat":
+        return pc_sticks.make_stick(path, "exfat", {name: data}, "gpt")
+    kind, size, cluster = ("fat16", 32, 2048) if case == "stick_fat16" else ("fat32", 300, 4096)
+    return pc_sticks.make_stick(path, kind, {name: data}, "mbr", size, cluster=cluster, scatter=(name,))
 
 
 def unit(ctx, chip, case, where):
@@ -86,7 +117,7 @@ def judge_write(chip, case, im, run):
         refused = f"OMOS: add: E:\\OMOS\\BIOS\\{big} is {size} bytes: no bank of this size" in serial
     else:
         target, source, _ = MU[chip]
-        path = r"MU\d+:\\OMOS\\BIOS\\\w+\.bin"
+        path = r"(?:MU|USB)\d+:\\OMOS\\BIOS\\\w+\.bin"
         refused = True
     m = re.search(rf"OMOS: write {target} from {path}: (\w+) sha256 ([0-9a-f]+)", serial)
     rescans = re.findall(rf"OMOS: bank {target}: OK used sha256 ([0-9a-f]+)", serial)
@@ -113,11 +144,16 @@ def media_case(case):
                                                                     f"{odd}=E:\\OMOS\\BIOS\\{big}"], log=os.path.join(ctx.out, "media.log"))
             os.remove(odd)
             steps = hdd_steps(chip)
+        elif case.startswith("stick_"):
+            usb = stick(ctx, chip, case, where)
+            steps = {"stick_ntfs": NTFS_STEPS, "stick_pulled": PULLED_STEPS}.get(case, STICK_STEPS)
         else:
             usb = unit(ctx, chip, case, where)
             steps = DAMAGED_STEPS if case == "mu_damaged" else MU_STEPS
+        before = H.sha256_of(usb) if usb else None
         run = H.boot(image(ctx, chip, "a"), where, steps, profile, disk=disk, usb_storage=usb, kernel_map=H.FLASHBOOT_DIR[chip],
                      window=ctx.window, timeout=300)
+        same = usb is None or H.sha256_of(usb) == before
         for media in (disk, usb):
             if media and os.path.exists(media):
                 os.remove(media)
@@ -130,6 +166,12 @@ def media_case(case):
             ok = bool(m) and "the top folder (sector 16) is not a FATX folder (first entry name length 4)" in m.group(1) \
                 and "OMOS: write" not in serial and "aladdin_flash" not in run.xemu
             return ok, f"browser: {m.group(1) if m else None}; nothing written"
+        if usb and not same:
+            return False, "the stick was written to"
+        if case in ("stick_ntfs", "stick_pulled"):
+            said = re.search(r"OMOS: usb stick \d+ .*" if case == "stick_pulled" else r"OMOS: usb stick \d+ \\: NTFS cannot be read here; use FAT32 or exFAT", serial)
+            untouched = "OMOS: write" not in serial and "aladdin_flash" not in run.xemu
+            return bool(said) and untouched and run.rc == 0, f"browser: {said and said.group(0)}; nothing written: {untouched}; steps ended with {run.rc}"
         ok, why = judge_write(chip, "write_hdd" if case == "write_hdd" else "write_mu", ctx.images, run)
         if case == "mu_leftover":
             note = "33 folder slots hold no FATX entry (left by an earlier use) and are not shown" in serial
@@ -149,6 +191,11 @@ CASES = [
     H.Case("mu_other_layout", media_case("mu_other_layout"), standard=A, full=XEMU + A),
     H.Case("mu_leftover", media_case("mu_leftover"), standard=A, full=XEMU + A),
     H.Case("mu_damaged", media_case("mu_damaged"), standard=A, full=XEMU + A),
+    H.Case("stick_fat32", media_case("stick_fat32"), standard=XEMU + A, full=H.ALL),
+    H.Case("stick_exfat", media_case("stick_exfat"), standard=XEMU + A, full=H.ALL),
+    H.Case("stick_fat16", media_case("stick_fat16"), standard=A, full=XEMU + A),
+    H.Case("stick_ntfs", media_case("stick_ntfs"), standard=A, full=XEMU + A),
+    H.Case("stick_pulled", media_case("stick_pulled"), standard=XEMU, full=XEMU + A),
 ]
 
 if __name__ == "__main__":

@@ -700,7 +700,7 @@ void PlaceFile(const std::string &path, uint64_t size)
         return;
     }
     // The bank takes the file's name, without its folder and extension.
-    std::string name = path.substr(path.find_last_of("\\:") + 1);
+    std::string name = files::Shown(path.substr(path.find_last_of("\\:") + 1));
     if (size_t dot = name.rfind('.'); dot != std::string::npos && dot > 0)
         name.resize(dot);
     name.resize(std::min(name.size(), static_cast<size_t>(settings::NAME_LENGTH)));
@@ -1009,7 +1009,7 @@ void LoadPlace(const std::string &select = "")
             std::printf("OMOS: browse: sources %s\n", sources.empty() ? "none" : sources.c_str());
         lastSources = sources;
     }
-    view.browseNote = !listed || !error.empty() ? error : !browseItems.empty() ? "" : browsePlace.empty() ? "no hard disk or memory unit found"
+    view.browseNote = !listed || !error.empty() ? error : !browseItems.empty() ? "" : browsePlace.empty() ? "no hard disk, memory unit or USB stick found"
                                                                                                          : "this folder is empty";
     lastSourceScan = Clock::now();
 }

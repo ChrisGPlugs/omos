@@ -171,6 +171,12 @@ def pack_release(chip, out, boot, title, version):
     return out
 
 
+def sha256_of(path):
+    """A file's SHA-256, for media a case must leave as they were."""
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
 def make_disk(path, files, log=None):
     """A FATX hard disk image holding files (["HOST=E:\\FOLDER\\NAME", ...])."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -910,6 +916,8 @@ def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
             reported_from = len(serial())
         elif kind == "pause":  # the guest, for good: a title that takes no press
             q.cmd("stop")
+        elif kind == "unplug":  # the --usb-storage device, pulled out
+            q.cmd("device_del", id="usb_unit")
         elif kind == "sigstop":
             p.send_signal(signal.SIGSTOP)
         elif kind in ("down", "up"):
@@ -1007,7 +1015,7 @@ def xemu_main(argv=None):
         if a.usb_storage:
             # Front port 2 is port 4 of the hub xemu keeps on the controller's root port 1.
             answers = [q.hmp(f"drive_add 0 if=none,id=memory_unit,format=raw,file={os.path.abspath(a.usb_storage)}"),
-                       q.hmp("device_add usb-storage,drive=memory_unit,port=1.4")]
+                       q.hmp("device_add usb-storage,drive=memory_unit,id=usb_unit,port=1.4")]
             state["usb_storage"] = [answer.strip() for answer in answers]
             if any("rror" in answer for answer in answers):
                 raise RuntimeError(f"the memory unit was not plugged in: {answers}")

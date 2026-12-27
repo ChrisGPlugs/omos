@@ -58,7 +58,7 @@ std::string Join(const std::string &folder, const std::string &name)
     return folder + "\\" + name;
 }
 
-// The folders searched, in order: the tool's own (D:), E: and E:\OMOS, then each memory unit's top folder and \OMOS.
+// The folders searched, in order: the tool's own (D:), E: and E:\OMOS, then each memory unit's and USB stick's top folder and \OMOS.
 std::vector<std::pair<std::string, std::string>> Places()
 {
     std::vector<std::pair<std::string, std::string>> places = {{"D:", "THIS FOLDER"}, {"E:", "E:\\"}, {"E:\\OMOS", "E:\\OMOS"}};
@@ -66,7 +66,7 @@ std::vector<std::pair<std::string, std::string>> Places()
     std::string error;
     if (files::List("", &sources, &error)) {
         for (const files::Item &source : sources) {
-            if (source.name.rfind("MU", 0) != 0)
+            if (!source.usb)
                 continue;
             places.emplace_back(source.name, files::Describe(source.name));
             places.emplace_back(source.name + "\\OMOS", files::Describe(source.name + "\\OMOS"));

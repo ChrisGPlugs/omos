@@ -25,6 +25,10 @@ XODK_MU  := $(XODK_SRC)/src/console/memory_units
 MU_FLAGS := -std=c++23 -O1 -g -Wall -Wextra -fsanitize=address,undefined -Ifake_xodk -I$(XODK_SRC)/src -I$(BUILD)/xodk_include
 MU_OBJECTS := $(BUILD)/obj/mu/test_memory_units.o $(BUILD)/obj/mu/memory_units.o $(BUILD)/obj/mu/fatx_volume.o
 
+# Random damages of a PC-formatted stick (check_pc_volumes.py), all images together; the fast tier runs fewer.
+PC_DAMAGES ?= 100000
+PC_FIELDS_EVERY ?= 1
+
 .PHONY: run fast checks
 run: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests
 	python3 -I run_shares.py $(BUILD)/omos_host_tests $(ARGS)
@@ -32,10 +36,11 @@ run: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests
 
 fast: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests
 	python3 -I run_shares.py $(BUILD)/omos_host_tests --sampled $(ARGS)
-	$(MAKE) --no-print-directory checks
+	$(MAKE) --no-print-directory checks PC_DAMAGES=5000 PC_FIELDS_EVERY=13
 
-checks: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests
+checks: $(BUILD)/omos_host_tests $(BUILD)/omos_mu_tests $(BUILD)/omos_pc_volumes
 	timeout 60 $(BUILD)/omos_mu_tests
+	python3 -I check_pc_volumes.py $(BUILD)/omos_pc_volumes --damages $(PC_DAMAGES) --fields-every $(PC_FIELDS_EVERY)
 	python3 -I check_settings_format.py $(BUILD)/omos_host_tests
 	python3 -I check_manifest_regions.py $(BUILD)/omos_host_tests
 	python3 -I check_logo_shapes.py
@@ -51,6 +56,10 @@ $(BUILD)/obj/src/%.o: ../../src/%.cpp $(HEADERS)
 
 $(BUILD)/omos_host_tests: $(OBJECTS)
 	$(LLVM_CXX) $(CXXFLAGS) $(OBJECTS) -o $@
+
+# The PC file system readers alone, on stick images from the usual tools (check_pc_volumes.py). Optimised: it runs them many times.
+$(BUILD)/omos_pc_volumes: pc_volumes_tool.cpp ../../src/pc_volumes/pc_volumes.cpp $(BUILD)/obj/src/settings/settings.o $(BUILD)/obj/src/chip/chip.o $(HEADERS)
+	$(LLVM_CXX) $(CXXFLAGS) $(filter %.cpp %.o,$^) -o $@
 
 # XODK's public headers where the SDK puts them (<xodk/console/memory_units.hpp>, <xodk/console/storage.hpp>).
 $(BUILD)/xodk_include.stamp:

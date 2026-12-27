@@ -33,6 +33,8 @@ Cases (each profile; the Xenium-only ones on the three Xenium profiles):
               (installed, then the backup removed: its bytes nowhere), cancel (the default: nothing written), unverifiable (a backup whose
               checksums are wrong: erased), conflict (two of the same generation: both removed), residual (the newest copy has none, the
               older one has: the removal finished)
+  stick       as fresh, with the image and its files on a PC-formatted exFAT stick (GPT) in \\OMOS and nothing of them on the disk; the stick
+              keeps every byte
   under_omos  the tool itself as OMOS's flash title (OMOS's FLASHBOOT kernel runs it, D: is its RAM disc, so the log goes to E:): it
               installs the new build from E:\\OMOS and a restart boots the new manager
 Output: DIR/<profile>/<case>/ (serial.log, screenshots, omos_flash.log, regions.txt) and DIR/summary.txt; exit status 0 when every case passed.
@@ -40,7 +42,9 @@ Output: DIR/<profile>/<case>/ (serial.log, screenshots, omos_flash.log, regions.
 import hashlib, os, re, shutil, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import harness as H  # noqa: E402
+import pc_sticks  # noqa: E402
 import omos_pack, omos_settings  # noqa: E402
 
 OLDER_VERSION, DOWNGRADE_VERSION = "0.0.8", "0.0.6"
@@ -131,7 +135,7 @@ def start_image(m, other, chip, case):
     new = open(m.new, "rb").read()
     older = open(m.older, "rb").read()
     files = [f"{H.TOOL_XBE}={TOOL_FOLDER}\\default.xbe"]
-    if case in ("fresh", "foreign", "foreign_cancel", "write_fail") or case.startswith("backup_"):
+    if case in ("fresh", "stick", "foreign", "foreign_cancel", "write_fail") or case.startswith("backup_"):
         flash = bytearray(with_user_bank(b"\xFF" * len(new), chip))
         stock_boot_bank(flash, chip)
         manager = H.owned(chip)[0]
@@ -165,6 +169,8 @@ def start_image(m, other, chip, case):
         files += set_files(m.downgrade)
     elif case == "under_omos":
         files = set_files(m.new, folder="E:\\OMOS")
+    elif case == "stick":
+        pass  # tool_case puts them on the stick
     else:
         files += set_files(m.new)
     if case != "under_omos":
@@ -181,7 +187,7 @@ INSTALL_TAIL = ["until:OMOS_FLASH: install: done@400", "wait:2", "shot:written",
 def steps(case):
     head = ["until:OMOS_FLASH: READY@300", "until:OMOS_FLASH:   offered@120", "wait:3", "shot:list", "press:A"]
     confirm = ["until:OMOS_FLASH: plan:@180", "wait:3", "shot:confirm", "press:DOWN", "wait:1", "press:A"]
-    if case in ("fresh", "update", "under_omos"):
+    if case in ("fresh", "stick", "update", "under_omos"):
         return head + confirm + INSTALL_TAIL
     if case in ("foreign", "foreign_cancel"):
         asked = head + ["until:OMOS_FLASH: settings slots: another firmware's data@180", "wait:3", "shot:foreign"]
@@ -263,11 +269,12 @@ DONE = {"foreign_cancel": "asked, cancelled by default, nothing written",
         "settings": "warned of format 2, kept the settings by default, updated; settings kept every byte",
         "same": "nothing written", "damaged": "refused, nothing written", "wrong_chip": "refused, nothing written",
         "no_manifest": "refused, nothing written", "no_sha256": "refused, nothing written", "downgrade": "warned, cancelled by default",
+        "stick": "installed from a PC-formatted exFAT stick, which keeps every byte; OMOS booted",
         "under_omos": "ran as OMOS's flash title (log on E:), installed, the new manager booted"}
 EXPECT = {"backup_keep": "eeprom backup: KEEP", "backup_remove": "eeprom backup: remove OK", "backup_cancel": "cancelled: nothing written",
           "backup_unverifiable": "eeprom backup: remove OK", "backup_conflict": "eeprom backup: remove OK",
           "backup_residual": "eeprom backup: remove OK (saved no", "foreign": "the owner agreed to replace",
-          "foreign_cancel": "the other firmware's data kept", "fresh": "OMOS on the chip: none", "update": f"OMOS on the chip: {OLDER_VERSION}",
+          "foreign_cancel": "the other firmware's data kept", "fresh": "OMOS on the chip: none", "stick": "usb stick", "update": f"OMOS on the chip: {OLDER_VERSION}",
           "settings": "settings: kept", "same": "nothing to write", "damaged": "the image is damaged", "wrong_chip": "chip, but this chip is",
           "no_manifest": "manifest.json beside", "no_sha256": ".sha256 beside", "downgrade": "warning: downgrade", "under_omos": "install: done"}
 
@@ -283,7 +290,7 @@ def judge(chip, case, new, before, after, serial, rc, where):
         serial = serial[:autoboot]
     if H.CRASH.search(serial):
         return False, "a crash on COM1: " + H.CRASH.search(serial).group(0)
-    installs = case in ("fresh", "update", "settings", "under_omos", "foreign") or (case.startswith("backup_") and case != "backup_cancel")
+    installs = case in ("fresh", "stick", "update", "settings", "under_omos", "foreign") or (case.startswith("backup_") and case != "backup_cancel")
     note = ""
     if case.startswith("backup_") and installs:
         ok, note = judge_backup(case, before, after, serial)
@@ -361,7 +368,13 @@ def tool_case(case):
         open(start, "wb").write(before)
         H.make_disk(disk, files, log=os.path.join(ctx.out, "media.log"))
         props = (f"fail-sector={FAIL_SECTOR[chip]:#x}",) if case == "write_fail" else ()
-        run = H.boot(start, where, steps(case), profile, props=props, disk=disk, save_flash=True, window=ctx.window, timeout=1800)
+        stick = digest = None
+        if case == "stick":
+            stick = where + "_stick.img"
+            sources = [f.partition("=") for f in set_files(m.new, folder="OMOS")]
+            pc_sticks.make_stick(stick, "exfat", {to.replace("\\", "/"): open(source, "rb").read() for source, _, to in sources}, "gpt")
+            digest = H.sha256_of(stick)
+        run = H.boot(start, where, steps(case), profile, props=props, disk=disk, usb_storage=stick, save_flash=True, window=ctx.window, timeout=1800)
         # Beside the tool (D:), or E:\ when that folder cannot be written (OMOS's RAM disc): under_omos must use E:.
         for log_on_disk in (["E:\\omos_flash.log"] if case == "under_omos" else [TOOL_FOLDER + "\\omos_flash.log", "E:\\omos_flash.log"]):
             if H.read_off_disk(disk, log_on_disk, os.path.join(where, "omos_flash.log")):
@@ -369,13 +382,18 @@ def tool_case(case):
                 break
         os.remove(disk)
         os.remove(start)
+        if stick:
+            same = H.sha256_of(stick) == digest
+            os.remove(stick)
+            if not same:
+                return False, "the stick was written to"
         return judge(chip, case, open(m.new, "rb").read(), before, run.flash, run.serial, run.rc, where)
     return fn
 
 
-CORE = ["fresh", "update", "same", "wrong_chip", "settings", "write_fail", "backup_keep"]
+CORE = ["fresh", "update", "same", "wrong_chip", "settings", "write_fail", "backup_keep", "stick"]
 ALL_CASES = ["fresh", "update", "same", "damaged", "wrong_chip", "no_manifest", "no_sha256", "downgrade", "settings", "foreign", "foreign_cancel",
-             "write_fail", "under_omos", "backup_keep", "backup_remove", "backup_cancel", "backup_unverifiable", "backup_conflict",
+             "write_fail", "under_omos", "stick", "backup_keep", "backup_remove", "backup_cancel", "backup_unverifiable", "backup_conflict",
              "backup_residual"]
 XENIUM_ONLY = ("foreign", "foreign_cancel", "backup_keep", "backup_remove", "backup_cancel", "backup_unverifiable", "backup_conflict",
                "backup_residual")
