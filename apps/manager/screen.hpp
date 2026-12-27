@@ -26,13 +26,14 @@ enum class Mode : uint8_t {
     CONFIRM,      // a question: A yes, B no
     CHOICE,       // a question with its answers in a list: the first, the safe one, is selected first
     NOTICE,       // a result: A closes it
-    KEYBOARD,     // renaming a bank
+    KEYBOARD,     // a bank's name, or a text of the network's settings
+    NET_MENU,     // the network's settings (X on the SETTINGS and NETWORK tabs)
     WORKING,      // an operation running, with its progress
     BOOTING,
 };
 
 // The tabs, in their order on screen.
-enum Tab : int { TAB_BANKS, TAB_SETTINGS, TAB_EEPROM, TAB_DISK, TAB_ABOUT, TAB_COUNT };
+enum Tab : int { TAB_BANKS, TAB_SETTINGS, TAB_EEPROM, TAB_DISK, TAB_NETWORK, TAB_ABOUT, TAB_COUNT };
 
 // The console report's pages (the EEPROM and HARD DISK tabs).
 enum ReportPage : int { REPORT_EEPROM, REPORT_DISK, REPORT_PAGES };
@@ -139,11 +140,16 @@ struct View {
     int answer = 0;
     std::string backLabel = "NO";      // what B does, for the hints
     // KEYBOARD
-    std::string editText;
+    std::string editTitle, editText, editHint;  // editHint: what an empty text stands for
     int keyRow = 0, keyColumn = 0;
     // WORKING and BOOTING
     std::string workTitle, workStep;
     float workFraction = 0;
+    // The NETWORK tab: its lines, and the menu's entries
+    std::vector<report::Line> networkLines;
+    bool webServer = false;            // on in the settings
+    std::vector<std::string> netItems;
+    int netItem = 0;
     // The EEPROM and HARD DISK tabs: read when one of them is first shown, dropped when the BANKS tab is shown again.
     bool reportRead = false;
     std::vector<report::Line> reportPages[REPORT_PAGES];

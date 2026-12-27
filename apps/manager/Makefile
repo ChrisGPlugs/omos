@@ -17,7 +17,7 @@ XODK_TITLE := OMOS
 XODK_TITLE_ID := XO-902
 OMOS_SRC := ../../src
 include ../../src/omos.mk
-XODK_SOURCES := main.cpp banks.cpp logo.cpp screen.cpp $(OMOS_SCREEN_SOURCES) $(OMOS_CONSOLE_SOURCES) $(OMOS_INSTALL_SOURCES) $(OMOS_LIBRARY_CONSOLE_SOURCES) $(OMOS_VERSION_SOURCE)
+XODK_SOURCES := main.cpp banks.cpp logo.cpp net.cpp screen.cpp $(OMOS_NETWORK_SOURCES) $(OMOS_SCREEN_SOURCES) $(OMOS_CONSOLE_SOURCES) $(OMOS_INSTALL_SOURCES) $(OMOS_LIBRARY_CONSOLE_SOURCES) $(OMOS_VERSION_SOURCE)
 # Built for size (decision 75): the manager's flash bank is 512 KiB, and XODK's own libraries come prebuilt. A debug build keeps XODK's -O0.
 ifneq ($(XODK_DEBUG),yes)
 XODK_OPTIMIZE ?= -Oz

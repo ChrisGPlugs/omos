@@ -26,7 +26,7 @@ Each tier writes `out/tests/<tier>_<time>/`: one folder and log per suite and `s
 `RESULT: PASSED` or `FAILED`). `tools/tests/run_tier.py <tier> --only boot,manager` runs some suites of a tier; `--no-build` uses
 what is built. A failed suite does not stop the tier; a failed build does.
 
-The standard and full tiers build everything once (`harness.py build`: the manager, OXOS's FLASHBOOT serial kernels for both chips,
+The standard and full tiers build everything once (`harness.py build`: the manager, OXOS's FLASHBOOT kernels for both chips, with and without the serial log,
 the stock serial kernel, the coloured bank images, the flash tool, the diagnostic and the driver test title), then run each suite with
 `--no-build`.
 
@@ -46,12 +46,12 @@ writes `DIR/<profile>/<case>/` (serial.log, xemu.log, screenshots, state.json) a
 
 ```
 tests/host/                    host tests (C++23, no framework): test_xenium, test_aladdin, test_settings, test_settings_backup, test_bank_change,
-                               test_records, test_bankplan, test_install, test_eeprom, test_eeprom_service, test_hdd, test_report, test_memory_units (XODK's
+                               test_records, test_bankplan, test_install, test_eeprom, test_eeprom_service, test_hdd, test_report, test_network, test_memory_units (XODK's
                                memory-unit reader on a fake unit); check_settings_format.py, check_manifest_regions.py, check_logo_shapes.py,
                                check_fatx_names.py
 tools/tests/xemu/harness.py    the shared part: paths, builds, profiles, boot() (each run in its own xemu process), the suite runner,
                                the xemu runner and virtual pad, FATX media, the coloured bank images
-tools/tests/xemu/test_*.py     boot, manager, settings, media, bank_sizes, power_cut, bank_power_cut, flash_tool, xenium_driver, eeprom_backup, hdd_security,
+tools/tests/xemu/test_*.py     boot, manager, settings, media, network (with net_peer.py), bank_sizes, power_cut, bank_power_cut, flash_tool, xenium_driver, eeprom_backup, hdd_security,
                                kernel_contract, diag, harness, boot_time, reproducible
 tools/tests/run_tier.py        the tiers (the top-level Makefile's test-* targets)
 tests/titles/                  test titles the suites run: xenium_driver_test, libprobe, eepromtest, hddtest
@@ -130,6 +130,13 @@ The tiers run their suites one after another, so only one suite's xemu runs at o
 a run. A script that runs suites side by side (to compare two xemu builds, say) must run each failed case again alone before the failure
 counts, and must not let two runs build the same title at once.
 
+### The network in xemu
+
+The serial kernel takes IRQ 4 for COM1, which in xemu is the network card's too, and the network stalls. `test_network` therefore boots the FLASHBOOT
+kernel without a serial log (`harness.py` QUIET_FLASHBOOT) and is judged by the network's answers, the flash afterwards, guest memory and the
+screen. Its cases use either xemu's NAT with one forwarded port, or `net_peer.py`, which plays the whole other end of the cable (DHCP, DNS and a
+time server) on this PC. No test needs the internet; but any other suite's console has xemu's network off, so it never gets an address.
+
 ### Known one-off failures
 
 | Case | Seen | xemus at once | Cause |
@@ -196,6 +203,12 @@ bug gets a regression test in the lowest tier that can reproduce it, marked PROT
 | Another formatter's layout not found | 0.0.5, 0.0.7 | `test_media` mu_other_layout | standard |
 | A PC-formatted stick is never written to (a rule, no bug) | decision 75 | `test_media` stick_*, `test_flash_tool` stick | standard |
 | A damaged PC-formatted stick: no endless read, none outside the stick, no shorter file (a rule, no bug) | decision 75 | `check_pc_volumes.py` | fast (sampled), standard |
+| Nothing listens while the web server is off (a rule, no bug) | decision 75 | `test_network` web_off | standard |
+| No request of another web site, malformed or refused one changes the flash (a rule, no bug) | decision 75 | host OtherSitesPagesAreRefused; `test_network` origin, refuse, in_use: the whole flash compared | fast, standard |
+| The state a browser gets holds no EEPROM, serial number, MAC address or key (a rule, no bug) | decision 75 | `test_network` page: exactly the known fields | standard |
+| An upload that is cut off writes nothing (a rule, no bug) | decision 75 | `test_network` cut | standard |
+| A power cut during a write that a browser started leaves no bank that boots half-written (a rule, no bug) | decisions 62 and 75 | `test_network` power_cut | standard |
+| OMOS never waits for the network (a rule, no bug) | decision 75 | `test_network` no_dhcp; `test_boot` disk_hung | standard |
 | Leftover slots | 0.0.8 | `test_media` mu_leftover | standard |
 | Garbled folder names | 0.0.4 | `test_media` mu_damaged | standard |
 | Genuine Xenium settings not saving (top-boot sector map) | 0.0.9, decision 35 | host TakesTheSectorLayoutFromCfiTopBootReversed, XeniumTakesTheKnownMapWhateverTheBootFlag, XeniumAcceptsTheDescriptorsInEitherOrder, XeniumRefusesContradictoryOrMissingGeometry; `test_xenium_driver` (genuine-ice); `test_settings` settings | fast, standard |
@@ -248,6 +261,8 @@ genuine Xenium-ICE, Aladdin 1 MB), with the release images:
    g. Note how long a move and the 512 KiB and 1 MiB writes take, for the README.
    h. Genuine only: the diagnostic reports 0x1C0000-0x1DFFFF protected and every other sector not (decision 36).
 
+10. **Network, restart and power off**: [`network.md`](network.md) section 9. **PC-formatted sticks**: [`usb_sticks.md`](usb_sticks.md).
+
 The diagnostic (steps 5 and 9h) is not part of a numbered build: use the last one built (`omos_diag_v0.1.2.xbe`), and build a new one only
 when `apps/diag` or the chip code it reports with changes.
 
@@ -266,6 +281,8 @@ Where each behaviour is tested. Decision 59 lists where each test of the old lay
 | Settings format, envelope, slots, damage, a newer format | test_settings, test_bank_change, check_settings_format.py | test_settings |
 | Power cuts during saves | test_settings, test_settings_backup | test_power_cut |
 | Power cuts while a bank is written or erased | test_bank_change | test_bank_power_cut write_auto |
+| The network: the web server, the page's requests, the clock | test_network (SNTP, HTTP, other sites) | test_network |
+| The network's settings, restart and power off | test_network (record version 2) | test_manager net_menu, restart, power_cycle, power_off |
 | Bank sizes: where an image goes, moves, removals, the question's text | test_bankplan | test_bank_sizes |
 | Power cuts in a move, a join and a split | test_bankplan | test_bank_power_cut move, layout_join, layout_split |
 | Writing a bank from a disk or memory unit | test_memory_units (short reads) | test_media |

@@ -17,6 +17,10 @@ Cases:
                  and the settings
   guard          the manager's guard check: every erase and program of protected flash refused (Xenium 8, Aladdin 6), the manager's header
                  intact
+  restart        BACK opens the power menu, CANCEL first and taking nothing; RESTART OMOS starts OMOS again
+  power_cycle    Xenium: POWER OFF AND ON starts OMOS again
+  power_off      POWER OFF turns the console off (xemu ends)
+  net_menu       the network's settings: the web server on, a fixed address typed in, a wrong one refused; saved as a version 2 record
   wp_refused     Aladdin: the flash's WP# pin low (wp=off): a write into slot 3 stops at the save before it (decision 62), which the chip
                  refuses: reported, the whole flash unchanged
   erase_refused  genuine-ice: a sector of slot 4 that will not erase (fail-sector 0x050000): the erase fails, only slot 4 and settings
@@ -150,6 +154,54 @@ def judge_aladdin(case, im, run):
     raise ValueError(case)
 
 
+POWER = ["press:BACK", "until:OMOS: power: asking@10", "wait:0.5"]
+START_AGAIN = ["until:OMOS manager@60", "until:READY@60", "wait:1", "shot:again"]
+POWER_STEPS = {
+    "restart": POWER + ["shot:menu", "press:A", "wait:1"] + POWER + ["press:DOWN", "press:A", "until:OMOS: power: RESTART OMOS@5"] + START_AGAIN,
+    "power_cycle": POWER + ["press:DOWN:3", "press:A", "until:OMOS: power: POWER OFF AND ON@5"] + START_AGAIN,
+    "power_off": POWER + ["press:DOWN:2", "press:A", "until:OMOS: power: POWER OFF@5", "exits:20"],
+}
+
+
+def power(case):
+    def fn(ctx, profile, where):
+        chip = H.chip_of(profile)
+        start = image(ctx, chip, "a")
+        run = H.boot(start, where, LIST + POWER_STEPS[case], profile, window=ctx.window, timeout=300, save_flash=True)
+        if run.rc != 0 or H.CRASH.search(run.serial):
+            return False, f"the steps stopped (exit {run.rc}): {run.state.get('error')}"
+        same = run.flash == open(start, "rb").read()
+        return same, f"{'the console went off' if case == 'power_off' else 'OMOS started again'}; the flash unchanged: {same}"
+    return fn
+
+
+def net_menu(ctx, profile, where):
+    """Typed on the on-screen keyboard: nothing listens here (the serial kernel), so this is about the settings and their screens."""
+    chip = H.chip_of(profile)
+    menu = ["press:X", "until:OMOS: network: menu@10", "wait:0.4"]
+    # With no network the fields are empty. The keyboard starts on A: UP twice is the digits' row (0123456789-._).
+    digit = lambda at, last: [f"press:RIGHT:{(at - last) % 13}"] if at != last else []
+    def typed(text, steps=None, last=0):
+        steps = ["press:UP:2"]
+        for c in text:
+            at = 11 if c == "." else int(c)
+            steps += digit(at, last) + ["press:A"]
+            last = at
+        return steps + ["press:START", "wait:0.4"]
+    steps = LIST + ["press:RT", "wait:0.5", "shot:settings"] + menu + ["press:A", "until:web server on@10", "until:settings saved@20", "wait:0.5", "shot:note", "press:A"] \
+        + ["press:RT:3", "until:OMOS: tab network@10", "wait:13", "shot:network"] + menu + ["press:DOWN", "press:A", "wait:0.4"] + typed("1.2") + ["shot:refused", "press:A"] \
+        + menu + ["press:DOWN", "press:A", "wait:0.4"] + typed("10.0.0.7") + typed("255.0.0.0") + ["shot:gateway", "press:START", "wait:0.4", "press:START",
+                                                                                                "until:fixed address 10.0.0.7@10", "until:settings saved@20", "wait:1", "shot:fixed"]
+    start = image(ctx, chip, "a")
+    run = H.boot(start, where, steps, profile, window=ctx.window, timeout=400, save_flash=True)
+    if run.rc != 0 or H.CRASH.search(run.serial):
+        return False, f"the steps stopped (exit {run.rc}): {run.state.get('error')}"
+    found = [omos_settings.read(run.flash, at) for at in omos_settings.sectors(len(run.flash))]
+    network = max([f for f in found if f], key=lambda f: f["sequence"])["network"]
+    ok = bool(network) and network["web"] and network["addresses"][:3] == ["10.0.0.7", "255.0.0.0", "0.0.0.0"]
+    return ok, f"saved: {network}"
+
+
 def manager_case(case):
     def fn(ctx, profile, where):
         chip = H.chip_of(profile)
@@ -206,6 +258,10 @@ CASES = [
     H.Case("copy_hidden", manager_case("copy_hidden"), standard=A),
     H.Case("erase", manager_case("erase"), standard=XEMU + A, full=H.ALL),
     H.Case("guard", manager_case("guard"), standard=XEMU + A, full=H.ALL),
+    H.Case("restart", power("restart"), standard=XEMU + A, full=H.ALL),
+    H.Case("power_cycle", power("power_cycle"), standard=XEMU, full=X),
+    H.Case("power_off", power("power_off"), standard=XEMU + A, full=H.ALL),
+    H.Case("net_menu", net_menu, standard=XEMU + A, full=XEMU + A),
     H.Case("wp_refused", manager_case("wp_refused"), standard=A),
     H.Case("erase_refused", erase_refused, standard=GENUINE),
 ]

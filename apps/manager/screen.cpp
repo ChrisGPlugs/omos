@@ -304,6 +304,7 @@ void DrawSettings(ui::Panel &panel, const View &view)
     DrawFact(panel, "COUNTDOWN", line, TEXT, LABEL);
     std::snprintf(line, sizeof(line), "%d", view.namedBanks);
     DrawFact(panel, "BANKS NAMED", line, TEXT, LABEL);
+    DrawFact(panel, "WEB SERVER", view.webServer ? "ON" : "OFF", TEXT, LABEL);
     panel.y += 8;
     ui::DrawPanelSection(panel, "IN THE MODCHIP");
     if (view.settingsSlotsKnown) {
@@ -379,9 +380,30 @@ void DrawAbout(ui::Panel &panel, const View &view)
     line(DIM_TEXT, "SCREEN BUILT WITH XODK'S WIDGETS, LAID OUT AFTER OXOS'S BOOT MANAGER. OMOS IS LICENSED GPL-2.0-OR-LATER.");
 }
 
+void DrawNetwork(ui::Panel &panel, const View &view)
+{
+    ui::DrawPanelSection(panel, "NETWORK");
+    for (const report::Line &line : view.networkLines) {
+        if (line.tone == report::Tone::HEADING) {
+            panel.y += 8;
+            ui::DrawPanelSection(panel, line.label);
+            continue;
+        }
+        Colour colour = line.tone == report::Tone::GOOD ? LIGHT_GREEN : line.tone == report::Tone::WARN ? AMBER : line.tone == report::Tone::DIM ? DIM_TEXT : TEXT;
+        if (line.label.empty()) {
+            for (const std::string &part : ui::WrapToWidth(line.value, panel.width)) {
+                ui::DrawText(panel.x, panel.y, part, colour);
+                panel.y += LINE_H;
+            }
+        } else {
+            DrawFact(panel, line.label.c_str(), line.value, colour, 120);
+        }
+    }
+}
+
 void DrawTabs(const View &view)
 {
-    ui::Panel panel = ui::DrawTabs(TabsArea(), {"BANKS", "SETTINGS", "EEPROM", "HDD", "ABOUT"}, view.tab, state.tabs);
+    ui::Panel panel = ui::DrawTabs(TabsArea(), {"BANKS", "SETTINGS", "EEPROM", "HDD", "NETWORK", "ABOUT"}, view.tab, state.tabs);
     ui::ClipScope clip(panel.rect);
     ui::OffsetScope slide(ui::GetTabSlide(state.tabs), 0);
     switch (view.tab) {
@@ -389,6 +411,7 @@ void DrawTabs(const View &view)
     case TAB_SETTINGS: DrawSettings(panel, view); break;
     case TAB_EEPROM: DrawReport(panel, view, REPORT_EEPROM); break;
     case TAB_DISK: DrawReport(panel, view, REPORT_DISK); break;
+    case TAB_NETWORK: DrawNetwork(panel, view); break;
     default: DrawAbout(panel, view); break;
     }
 }
@@ -465,13 +488,13 @@ void DrawBrowser(const View &view)
 void DrawKeyboard(const View &view)
 {
     ui::Panel panel = DrawBox(480, 262);
-    ui::DrawPanelHeading(panel, "RENAME BANK");
+    ui::DrawPanelHeading(panel, view.editTitle);
     ui::TextBoxState box;
     box.text = view.editText;
     box.caret = view.editText.size();
     {
         ui::AsWrittenScope asWritten;
-        ui::DrawTextBox(Rect{panel.x, panel.y, panel.width, 26}, box, true, "NO NAME");
+        ui::DrawTextBox(Rect{panel.x, panel.y, panel.width, 26}, box, true, view.editHint);
     }
     panel.y += 34;
     float keyW = panel.width / KEY_COLUMNS;
@@ -606,6 +629,7 @@ void DrawOverlay(const View &view)
         DrawMenuBox("EEPROM BACKUP", items, view.eepromAction);
         break;
     }
+    case Mode::NET_MENU: DrawMenuBox("NETWORK SETTINGS", view.netItems, view.netItem); break;
     case Mode::PICK: DrawPicks(view); break;
     case Mode::BROWSE: DrawBrowser(view); break;
     case Mode::CHOICE: DrawChoice(view); break;
@@ -674,9 +698,13 @@ void DrawHints(const View &view)
             hints.push_back({Glyph(Button::Y), "READ AGAIN"});
             if (view.tab == TAB_EEPROM && !view.eepromActions.empty())
                 hints.push_back({Glyph(Button::X), "BACKUP"});
+        } else if (view.tab == TAB_NETWORK || (view.tab == TAB_SETTINGS && !view.chipName.empty())) {
+            hints.push_back({Glyph(Button::X), "NETWORK SETTINGS"});
         }
+        hints.push_back({Glyph(Button::BACK), "POWER"});
         break;
     case Mode::EEPROM_MENU:
+    case Mode::NET_MENU:
     case Mode::TOOLS:
         hints = {{Glyph(Button::A), "SELECT"}, {Glyph(Button::B), "BACK"}};
         break;

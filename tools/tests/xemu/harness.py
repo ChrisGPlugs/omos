@@ -33,6 +33,10 @@ import omos_pack, omos_settings  # noqa: E402
 KERNELS = os.path.join(OXOS, "build", "kernel")
 FLASHBOOT_DIR = {"xenium": os.path.join(KERNELS, "flashboot_serial"), "aladdin": os.path.join(KERNELS, "flashboot_aladdin1mb_serial")}
 FLASHBOOT = {chip: os.path.join(folder, "bios_256k.bin") for chip, folder in FLASHBOOT_DIR.items()}
+# The same boot banks without the serial log. The serial kernel takes IRQ 4 for COM1, which in xemu is the network card's too: a case that uses
+# the network runs on these, and is judged by what the network, the flash and the screen say.
+QUIET_FLASHBOOT_DIR = {"xenium": os.path.join(KERNELS, "flashboot"), "aladdin": os.path.join(KERNELS, "flashboot_aladdin1mb")}
+QUIET_FLASHBOOT = {chip: os.path.join(folder, "bios_256k.bin") for chip, folder in QUIET_FLASHBOOT_DIR.items()}
 STOCK_SERIAL_NAME = "omos_stock_serial"  # OXOS/build/kernel/<this>: the stock serial kernel (no FLASHBOOT) the test images repack
 STOCK_SERIAL = os.path.join(KERNELS, STOCK_SERIAL_NAME, "bios_256k.bin")
 MANAGER_DIR = os.path.join(OMOS, "apps", "manager")
@@ -87,7 +91,7 @@ def run(cmd, log, timeout, cwd=None, env=None):
         sys.exit(f"failed ({r.returncode}): {' '.join(cmd)}; see {log}")
 
 
-BUILDS = ["manager", "flashboot", "stock", "images", "flash_tool", "diag", "driver_title", "hdd_title"]
+BUILDS = ["manager", "flashboot", "flashboot_quiet", "stock", "images", "flash_tool", "diag", "driver_title", "hdd_title"]
 
 
 def build(what, log):
@@ -101,6 +105,10 @@ def build(what, log):
             run(["python3", "-I", os.path.join(OMOS, "apps", "splash", "make_omos_splash.py"), SPLASH], log, 60)
             run(["make", "-C", os.path.join(OXOS, "kernel"), "flashboot_serial", f"SPLASH={SPLASH}"], log, 1800)
             run(["make", "-C", os.path.join(OXOS, "kernel"), "flashboot_serial", "OMOS_CHIP=aladdin1mb", f"SPLASH={SPLASH}"], log, 1800)
+        elif part == "flashboot_quiet":
+            run(["python3", "-I", os.path.join(OMOS, "apps", "splash", "make_omos_splash.py"), SPLASH], log, 60)
+            run(["make", "-C", os.path.join(OXOS, "kernel"), "flashboot", f"SPLASH={SPLASH}"], log, 1800)
+            run(["make", "-C", os.path.join(OXOS, "kernel"), "flashboot", "OMOS_CHIP=aladdin1mb", f"SPLASH={SPLASH}"], log, 1800)
         elif part == "stock":
             stock = os.path.dirname(STOCK_SERIAL)
             run(["make", "-C", os.path.join(OXOS, "kernel"), f"BUILD={stock}", "SELFTEST=0", "SERIAL=1", STOCK_SERIAL], log, 1800)
@@ -220,19 +228,23 @@ class Run:
 
 
 def boot(image, where, steps, profile="xemu", props=(), hold=None, drive=None, disk=None, tsop=None, usb_storage=None, kernel_map=None,
-         save_flash=False, window=False, timeout=900, shots=None, chip=None, eeprom=None, dvd=None):
+         save_flash=False, window=False, timeout=900, shots=None, chip=None, eeprom=None, dvd=None,
+         net=None, serial=True):
     """Boots image in xemu-resemu on profile's board and runs steps (XEMU_DOC); where is emptied first. drive: a -drive argument; disk: a raw
     hard disk image; save_flash: the device saves the flash after the run (Run.flash). kernel_map: the boot kernel's build folder, so each
     shot carries its fatal error and bug check codes. chip: the device, when it is not the profile's (a wrong-chip case). eeprom: the
     console's EEPROM (a synthetic one, never a console's), as where/eeprom.bin, which xemu then uses and changes. dvd: a disc image in the DVD
-    drive from power-on."""
+    drive from power-on. net: "nat:PORT" (host PORT reaches the console's port 80) or "udp:PORT:PEER" (the console's Ethernet frames go to and
+    come from 127.0.0.1:PEER). serial: COM1's log."""
     if os.path.exists(where):
         shutil.rmtree(where)
     os.makedirs(where)
     if eeprom is not None:
         open(os.path.join(where, "eeprom.bin"), "wb").write(eeprom)
     chip = chip or chip_of(profile)
-    cmd = ["python3", "-I", HARNESS, "xemu", image, where, "--serial", "--chip", chip]
+    cmd = ["python3", "-I", HARNESS, "xemu", image, where, "--chip", chip] + (["--serial"] if serial else [])
+    if net:
+        cmd += ["--net", net]
     cmd += ["--shots", shots] if shots else ["--steps", ",".join(steps)]
     if kernel_map:
         cmd += ["--map", os.path.join(kernel_map, "oxoskrnl.map")]
@@ -548,6 +560,8 @@ the buttons: A B X Y WHITE BLACK BACK START LT RT UP DOWN LEFT RIGHT):
   tool:NAME       the manager's list: START, then the tools menu's entry NAME (exit status 3 when the menu does not have it)
   mem:NAME:ADDRESS:SIZE  save guest physical memory as OUT_DIR/NAME.bin
   reset           the console's own reset, asked of the SMC over the SMBus as a kernel does: the chip keeps its bank (Qmp.warm_reset)
+  file:NAME[@S]   wait until OUT_DIR/NAME exists (a suite's test that runs beside the console)
+  exits:S         wait until xemu ends by itself (the console powered off); nothing may follow it
   sigstop         stop xemu's process (SIGSTOP): every thread waits, as when xemu freezes; test_harness.py checks the diagnosis with it
 --chip aladdin boots IMAGE (1 MiB) in the fork's modchip-aladdin device (the 1 MB Aladdin, OMOS docs/aladdin.md) instead of the Xenium; --chip-prop
 KEY=VALUE sets one of its properties (wp=off, tbl=off, pad-bt=on, ...). --hold B holds button B from before power-on (until an up:B step). --usb-storage IMAGE plugs a raw memory unit image (harness.py media unit) into
@@ -914,6 +928,21 @@ def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
         elif kind == "reset":
             q.warm_reset()
             reported_from = len(serial())
+        elif kind == "file":  # until OUT_DIR has this file: the suite, which talks to the console meanwhile, says when to go on
+            name, _, limit = arg.partition("@")
+            deadline = time.time() + float(limit or 90)
+            while not os.path.exists(os.path.join(out, name)):
+                if time.time() > deadline:
+                    raise StepTimeout(f"file:{name}: not made after {float(limit or 90):.0f} s")
+                if p.poll() is not None:
+                    raise RuntimeError(f"xemu exited ({p.returncode}) during {step}")
+                time.sleep(0.05)
+        elif kind == "exits":  # xemu ends by itself: the console was powered off
+            try:
+                p.wait(float(arg))
+            except subprocess.TimeoutExpired:
+                raise StepTimeout(f"exits: xemu still ran after {arg} s")
+            state["powered_off"] = True
         elif kind == "pause":  # the guest, for good: a title that takes no press
             q.cmd("stop")
         elif kind == "unplug":  # the --usb-storage device, pulled out
@@ -946,6 +975,16 @@ def set_hd_flags(path):
     open(path, "wb").write(data)
 
 
+def net_toml(net):
+    """xemu.toml's network lines for --net, or none: xemu's network is off then."""
+    if not net:
+        return ""
+    kind, port, *peer = net.split(":")
+    if kind == "nat":
+        return f"\n[net]\nenable = true\nbackend = 'nat'\n[net.nat]\nforward_ports = [{{host = {port}, guest = 80, protocol = 'tcp'}}]\n"
+    return f"\n[net]\nenable = true\nbackend = 'udp'\n[net.udp]\nbind_addr = '127.0.0.1:{port}'\nremote_addr = '127.0.0.1:{peer[0]}'\n"
+
+
 def xemu_main(argv=None):
     ap = argparse.ArgumentParser(description=XEMU_DOC.split("\n\n")[0])
     ap.add_argument("image")
@@ -964,6 +1003,7 @@ def xemu_main(argv=None):
     ap.add_argument("--dvd", help="an ISO in the DVD drive (xemu's dvd_path), which the kernel boots when the flash runs no title")
     ap.add_argument("--usb-storage", help="a raw memory unit image plugged into front port 2")
     ap.add_argument("--chip", default="xenium", choices=["xenium", "aladdin"], help="the modchip device IMAGE is flashed to")
+    ap.add_argument("--net", help="the network: nat:PORT forwards host PORT to the console's port 80; udp:PORT:PEER exchanges its frames with a peer")
     ap.add_argument("--hd", action="store_true", help="the HDTV AV pack and, in an EEPROM already in OUT_DIR, 480p, 720p and widescreen on")
     ap.add_argument("--chip-prop", action="append", default=[], help="KEY=VALUE, a property of the chip's device (repeat)")
     a = ap.parse_args(argv)
@@ -977,7 +1017,7 @@ def xemu_main(argv=None):
                 f"[sys]\nmem_limit = '{a.mem}'\n" + ("avpack = 'hdtv'\n" if a.hd else "") + f"\n[sys.files]\nbootrom_path = ''\nflashrom_path = '{rom}'\n"
                 f"eeprom_path = '{os.path.join(out, 'eeprom.bin')}'\nhdd_path = '{os.path.abspath(a.hdd) if a.hdd else ''}'\n"
                 f"dvd_path = '{os.path.abspath(a.dvd) if a.dvd else ''}'\n"
-                + (binding_toml() if a.steps or a.hold else ""))
+                + net_toml(a.net) + (binding_toml() if a.steps or a.hold else ""))
     if a.hd:
         set_hd_flags(os.path.join(out, "eeprom.bin"))
     pad = Pad() if a.steps or a.hold else None  # before xemu starts, so xemu binds it to port 1

@@ -34,12 +34,16 @@ links the documents.
 - Team Assembly's ConfigMagic and XKUtils (UNDEAD, Yoshihiro, SpeedBump, MrUel, Martin Gerdes, the Xbox-Linux Team): EEPROM and hard disk security lineage: [libraries provenance](docs/research/EEPROM_HDD_LIBRARIES_PROVENANCE.md), section 2.
 - The ATA command-set standards and FIPS PUB 180-1 (SHA-1): [libraries provenance](docs/research/EEPROM_HDD_LIBRARIES_PROVENANCE.md), section 3.
 - XODK and its nxdk lineage: the title environment: [libraries provenance](docs/research/EEPROM_HDD_LIBRARIES_PROVENANCE.md), section 4.
-- OXOS (kooscode): the FLASHBOOT kernel fork, built into images (section 1): [provenance index](docs/research/PROVENANCE.md).
+- OXOS (kooscode): the FLASHBOOT kernel fork, built into images (section 1): [provenance index](docs/research/PROVENANCE.md). Its upload server
+  (its specification 31) is the model for the manager's web page and requests, and its exFAT notes for reading exFAT sticks: designs followed, no code taken.
+- The protocols' and formats' published specifications: HTTP/1.1 (RFC 9112), SNTP (RFC 4330), Microsoft's FAT and exFAT specifications, UEFI (GPT).
 - The Aladdin-Lattice CPLD (bennydiamond, Team Resurgent): its registers, CPLD unmodified: [provenance index](docs/research/PROVENANCE.md).
 - PrometheOS Tools (Team Resurgent): the keep-user-data update behaviour of the flash tool: [provenance index](docs/research/PROVENANCE.md).
 - Modxo (Team Resurgent), planned, under its branding rules: [provenance index](docs/research/PROVENANCE.md).
 - libfatx (Matt Borgerson), candidate FATX formatter, not integrated: [provenance index](docs/research/PROVENANCE.md).
 - XBlast OS (bennydiamond), planned RAM tests: [provenance index](docs/research/PROVENANCE.md).
+
+Tools the tests run, not part of OMOS: `mtools` (GPL-3.0-or-later) makes and checks the FAT test sticks.
 
 ## 3. Interfaces determined by observation
 

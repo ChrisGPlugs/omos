@@ -2,7 +2,8 @@
 <!-- SPDX-FileCopyrightText: 2026 OMOS contributors -->
 # Networking, and restart and power off (0.2 design)
 
-**Status: approved by the owner 2026-12-26 with the changes built into this text (decision 75). Being built.** PC-formatted USB sticks have their own design:
+**Status: approved by the owner 2026-12-26 with the changes built into this text (decision 75); built 2026-12-27 (decision 76 says where the
+code differs).** PC-formatted USB sticks have their own design:
 [`usb_sticks.md`](usb_sticks.md).
 
 The aim: manage the banks from a browser as on the console, and set the console's clock.
@@ -37,6 +38,8 @@ a time client; and FAT16, FAT32 and exFAT readers. Packed manager, in bytes:
 - **`-Oz`** compiles OMOS's own code for size; XODK's libraries are prebuilt and stay as they are. In xemu, reading and hashing the banks at
   the start took the same time with both (0.18-0.24 s, three runs each). Not measured on a console.
 - **Approved:** `-Oz`, one manager for both chips, and a build that stops when less than 32 KiB is free.
+- **As built** (2026-12-27, sticks and network, `-Oz`): 469,207 bytes packed; 46,889 bytes free on the Aladdin, 55,081 on the Xenium. That is about
+  45 KB more than the estimate's 424,055; a large new feature will need the reserve below.
 - **In reserve**, if it is ever needed: XODK without IPv6 (an upstream option), LZMA packing (about 58 KB on an earlier build, needs a boot
   kernel change), or a separate network title on the hard disk (does not help a console without one).
 

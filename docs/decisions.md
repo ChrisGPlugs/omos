@@ -706,3 +706,16 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     - No booting, restarting or bank download from the browser.
     - FAT16, FAT32 and exFAT, read only, in the manager and the flash tool.
     - OMOS's own code is built with `-Oz`. The build stops when less than 32 KiB of a manager bank is free.
+
+76. **What the network became in code, where it differs from the design** (2026-12-27; [`network.md`](network.md)).
+    - **Requests:** two more than designed: `/api/pick`, the images to remove when there is not enough room, and `/api/cancel`, NO. Both change
+      nothing in the flash.
+    - **Another firmware's settings:** a name or auto-boot change that would replace them is refused unless the request says so
+      (`foreign=replace`), which the page sends only after its question. A bank plan names them among what is lost.
+    - **Settings of a newer OMOS:** every change from a browser is refused; they are kept or reset on the console.
+    - **The clock** is asked for again each minute after a failure, and on a thread of its own, so a name looked up in vain holds nothing up.
+    - **A result of a browser's change** is told in the page and in the BANKS tab's status line; the console gets no box to close.
+    - **The settings menu** is on X, on the SETTINGS and NETWORK tabs: web server, fixed or automatic address, time server, SET THE CLOCK NOW.
+    - **With the driver stopped**, BACK offers only POWER OFF.
+    - **Tests:** the emulated chips save their flash file half a second after the last write, so every `test_network` case waits longer than
+      that before it ends; a comparison made sooner could miss a write.

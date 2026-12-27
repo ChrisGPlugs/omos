@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <memory>
 #include <span>
@@ -25,6 +26,7 @@
 #include <utility>
 
 #include "banks.hpp"
+#include "net.hpp"
 #include "../../src/bankplan/plan_text.hpp"
 #include "../../src/console/console.hpp"
 #include "../../src/eeprom/console/adapter.hpp"
@@ -56,6 +58,20 @@ std::string browsePlace;               // where the file browser is (files.hpp)
 std::vector<files::Item> browseItems;  // what it lists there
 Clock::time_point lastSourceScan;      // when the list of drives and units was last made again
 std::string lastSources;               // the drives and units it listed last, as logged
+
+// What a browser asked for (docs/network.md): the plan it was shown, and the last result, for the page.
+struct Web {
+    unsigned plan = 0;                 // the plan's number; it goes up when a plan is made or what it was made from changes
+    bool waiting = false;              // the plan waits for the browser's answer
+    Clock::time_point since;           // when it was made: an image waits two minutes
+    std::string peer;                  // the browser's address while its change runs; empty in a change made on the console
+    unsigned resultId = 0;
+    bool good = true;
+    std::string title, detail;
+} web;
+constexpr auto WEB_PLAN_LIMIT = std::chrono::minutes(2);
+
+void PublishState(bool now = false);
 
 // --- The list
 
@@ -138,11 +154,22 @@ banks::Progress MakeProgress(const char *title)
             screen::Draw(view);
             lastFrame = now;
         }
+        PublishState();
     };
 }
 
 void Notice(bool good, const std::string &question, const std::string &detail)
 {
+    web.good = good;
+    web.title = question;
+    web.detail = detail;
+    web.resultId++;
+    if (!web.peer.empty()) {  // the browser is told; the console is not left with a box to close
+        std::printf("OMOS: web: %s: %s\n", question.c_str(), detail.c_str());
+        view.status = question + ": " + detail;
+        view.mode = screen::Mode::LIST;
+        return;
+    }
     view.mode = screen::Mode::NOTICE;
     view.good = good;
     view.question = question;
@@ -263,6 +290,7 @@ void ShowLoaded(const settings::Loaded &loaded)
 
 bool SaveSettings(const char *why, bool replaceForeign = false)
 {
+    web.waiting = false;  // a plan made before this is out of date
     device->SetLed(chip::Led::AMBER);
     uint32_t sector = 0;
     chip::Result r = settings::Save(*device, current, &sector, replaceForeign);
@@ -313,6 +341,7 @@ void Boot(uint8_t slot)
     view.workFraction = 1;
     screen::Draw(view);
     screen::Draw(view);
+    net::Stop();
     chip::Result r = console::BootSlot(*device, slot, console::Restart::RESET, [] {
         pad_log::Off();
         gamepad::Stop();
@@ -351,6 +380,7 @@ std::string SlotList(const std::vector<uint8_t> &slots)
 
 void EndJob()
 {
+    web.waiting = false;
     job = Job{};
 }
 
@@ -424,6 +454,8 @@ void RunJob(bank_change::Consent consent)
                              : erase                      ? "ERASING SLOT " + std::to_string(job.from)
                              : step == bankplan::Step::ERASE ? "MAKING ROOM"
                                                              : (copy ? "COPYING INTO SLOT " : "WRITING SLOT ") + std::to_string(plan.target);
+            if (!web.peer.empty())
+                view.workTitle += " FOR " + web.peer;
         }
         draw(what, done, total);
     });
@@ -546,8 +578,8 @@ void PlanJob()
     job.plan = bankplan::MakePlan(*device, job.state, {static_cast<uint32_t>(job.image.bytes.size()), job.removed, replace, 0});
 }
 
-// The image is read: its plan, or the images to pick from when there is not enough room.
-void PlaceImage()
+// The plan for the image in job; when only one choice of images to remove exists, with that one made.
+void PlanImage()
 {
     if (job.purpose == bankplan::Purpose::REPLACE)
         job.removed = {job.from};
@@ -560,6 +592,12 @@ void PlaceImage()
             PlanJob();
         }
     }
+}
+
+// The image is read: its plan, or the images to pick from when there is not enough room.
+void PlaceImage()
+{
+    PlanImage();
     if (job.plan.Ready()) {
         AskPlan(screen::Mode::BROWSE);
         return;
@@ -1129,22 +1167,46 @@ void OpenTool(int tool)
 
 // --- The keyboard
 
-void OpenKeyboard()
+size_t editLimit = 0;
+std::function<std::string(const std::string &)> editDone;  // takes the text: "" when it is good, else what is wrong with it
+
+void OpenTextBox(const std::string &title, const std::string &text, const char *hint, size_t limit, std::function<std::string(const std::string &)> done)
 {
-    if (KeepsNewer("RENAME"))
-        return;
-    view.editText = settings::NameOf(current, Selected().slot);
+    view.editTitle = title;
+    view.editText = text;
+    view.editHint = hint;
+    editLimit = limit;
+    editDone = std::move(done);
     view.keyRow = 0;
     view.keyColumn = 0;
     view.mode = screen::Mode::KEYBOARD;
 }
 
-void SaveName()
+void SaveText()
+{
+    view.mode = screen::Mode::LIST;
+    auto done = std::exchange(editDone, nullptr);
+    if (std::string wrong = done(view.editText); !wrong.empty())
+        Notice(false, "Not changed", wrong);
+}
+
+void SaveName(const std::string &name);
+
+void OpenKeyboard()
+{
+    if (KeepsNewer("RENAME"))
+        return;
+    OpenTextBox("RENAME BANK", settings::NameOf(current, Selected().slot), "NO NAME", settings::NAME_LENGTH, [](const std::string &name) {
+        SaveName(name);
+        return std::string();
+    });
+}
+
+void SaveName(const std::string &name)
 {
     uint8_t slot = Selected().slot;
-    settings::Rename(&current, slot, view.editText.c_str());
+    settings::Rename(&current, slot, name.c_str());
     std::printf("OMOS: rename %u: \"%s\"\n", slot, settings::NameOf(current, slot));
-    view.mode = screen::Mode::LIST;
     SaveSettings("rename");
     BuildRows();
 }
@@ -1164,13 +1226,13 @@ void KeyboardPress(Button button)
     case Button::A:
         if (view.keyRow == LAST_ROW) {
             int key = view.keyColumn / 5;
-            if (key == 0 && view.editText.size() < settings::NAME_LENGTH)
+            if (key == 0 && view.editText.size() < editLimit)
                 view.editText += ' ';
             else if (key == 1 && !view.editText.empty())
                 view.editText.pop_back();
             else if (key == 2)
-                SaveName();
-        } else if (view.editText.size() < settings::NAME_LENGTH) {
+                SaveText();
+        } else if (view.editText.size() < editLimit) {
             view.editText += screen::KeyAt(view.keyRow, view.keyColumn);
         }
         break;
@@ -1178,7 +1240,7 @@ void KeyboardPress(Button button)
         if (!view.editText.empty())
             view.editText.pop_back();
         break;
-    case Button::START: SaveName(); break;
+    case Button::START: SaveText(); break;
     case Button::BACK: view.mode = screen::Mode::LIST; break;
     default: break;
     }
@@ -1450,7 +1512,7 @@ bool TabPress(Button button)
     if (button != Button::LEFT_TRIGGER && button != Button::RIGHT_TRIGGER)
         return false;
     view.tab = xodk::ui::PressTabs(view.tab, screen::TAB_COUNT, button);
-    static const char *const NAMES[screen::TAB_COUNT] = {"banks", "settings", "eeprom", "hard disk", "about"};
+    static const char *const NAMES[screen::TAB_COUNT] = {"banks", "settings", "eeprom", "hard disk", "network", "about"};
     std::printf("OMOS: tab %s\n", NAMES[view.tab]);
     if (view.tab == screen::TAB_BANKS) {
         for (std::vector<report::Line> &page : view.reportPages)
@@ -1463,11 +1525,205 @@ bool TabPress(Button button)
     return true;
 }
 
+// --- Restart and power off (BACK on the tabs)
+
+void AskPower()
+{
+    std::printf("OMOS: power: asking\n");
+    std::vector<std::string> answers = {"CANCEL", "RESTART OMOS", "POWER OFF", "POWER OFF AND ON"};
+    if (device != nullptr && device->Faulted())
+        answers = {"CANCEL", "POWER OFF"};  // the driver stopped: no restart (addendum v0.2, 4.6)
+    Choice("Restart or power off?", web.waiting ? "a browser has sent an image that is not written yet: it will be lost" : "", {}, answers, "CANCEL", [answers](int answer) {
+        if (answer == 0)
+            return;
+        const std::string &chosen = answers[static_cast<size_t>(answer)];
+        std::printf("OMOS: power: %s\n", chosen.c_str());
+        view.mode = screen::Mode::BOOTING;
+        view.workTitle = chosen;
+        view.workStep = "";
+        screen::Draw(view);
+        screen::Draw(view);
+        net::Stop();
+        pad_log::Off();
+        if (chosen == "POWER OFF") {
+            console::PowerOff();
+            std::this_thread::sleep_for(std::chrono::seconds(10));
+            view.mode = screen::Mode::LIST;
+            Notice(false, "The console did not power off", "turn it off at its power button");
+            return;
+        }
+        if (device == nullptr)
+            console::RestartOnly();
+        chip::Result r = console::BootSlot(*device, chip::SLOT_BOOT, chosen == "RESTART OMOS" ? console::Restart::RESET : console::Restart::POWER_CYCLE);
+        view.mode = screen::Mode::LIST;
+        Notice(false, "Not restarting", std::string(chip::ResultName(r)) + ": turn the console off at its power button");
+    });
+}
+
+// --- The network's settings and its tab
+
+std::string AddressText(const std::array<uint8_t, 4> &a)
+{
+    char text[16];
+    std::snprintf(text, sizeof(text), "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
+    return a == std::array<uint8_t, 4>{} ? std::string() : text;
+}
+
+// Text as an address; an empty one is none, where that is allowed.
+bool ReadAddress(const std::string &text, bool allowNone, std::array<uint8_t, 4> *address)
+{
+    *address = {};
+    if (text.empty())
+        return allowNone;
+    unsigned part[4];
+    char rest = 0;
+    if (std::sscanf(text.c_str(), "%3u.%3u.%3u.%3u%c", &part[0], &part[1], &part[2], &part[3], &rest) != 4)
+        return false;
+    for (size_t i = 0; i < 4; i++) {
+        if (part[i] > 255)
+            return false;
+        (*address)[i] = static_cast<uint8_t>(part[i]);
+    }
+    return true;
+}
+
+void SaveNetwork(const settings::Network &network)
+{
+    bool first = current.network == settings::Network{} && network != settings::Network{};
+    current.network = network;
+    view.webServer = network.webServer;
+    net::Apply(network);
+    if (SaveSettings("network") && first)
+        Notice(true, "Saved", "omos 0.1 cannot read settings with a network change: it asks to keep or reset them");
+}
+
+// The fixed address, one text after another; nothing is saved before the last. The network's own answers are offered first.
+struct AddressForm {
+    settings::Network network;
+    std::array<std::string, 4> texts;
+} form;
+
+void AskAddress(size_t step)
+{
+    static const char *const TITLES[] = {"CONSOLE'S ADDRESS", "NETWORK MASK", "GATEWAY", "DNS SERVER"};
+    OpenTextBox(TITLES[step], form.texts[step], step < 2 ? "192.168.1.50" : "NONE", 15, [step](const std::string &text) -> std::string {
+        settings::Network &n = form.network;
+        std::array<uint8_t, 4> *fields[] = {&n.address, &n.mask, &n.gateway, &n.dns1};
+        if (!ReadAddress(text, step >= 2, fields[step]))
+            return "this is not an address: four numbers from 0 to 255 with dots between them";
+        if (step == 1 && !settings::IsAddressUsable(n.address, n.mask))
+            return "this address and mask do not go together";
+        if (step < 3) {
+            AskAddress(step + 1);
+            return "";
+        }
+        n.fixedAddress = true;
+        std::printf("OMOS: network: fixed address %s\n", AddressText(n.address).c_str());
+        SaveNetwork(n);
+        return "";
+    });
+}
+
+void OpenNetMenu()
+{
+    if (device == nullptr || KeepsNewer("NETWORK SETTINGS"))
+        return;
+    const settings::Network &n = current.network;
+    view.netItems = {n.webServer ? "TURN THE WEB SERVER OFF" : "TURN THE WEB SERVER ON", n.fixedAddress ? "ADDRESS: AUTOMATIC" : "ADDRESS: FIXED...", "TIME SERVER...",
+                     "SET THE CLOCK NOW"};
+    view.netItem = 0;
+    view.mode = screen::Mode::NET_MENU;
+    std::printf("OMOS: network: menu\n");
+}
+
+void NetMenuPress(Button button)
+{
+    int count = static_cast<int>(view.netItems.size());
+    settings::Network n = current.network;
+    switch (button) {
+    case Button::DPAD_UP: view.netItem = (view.netItem + count - 1) % count; return;
+    case Button::DPAD_DOWN: view.netItem = (view.netItem + 1) % count; return;
+    case Button::B:
+    case Button::BACK: view.mode = screen::Mode::LIST; return;
+    case Button::A: break;
+    default: return;
+    }
+    view.mode = screen::Mode::LIST;
+    if (view.netItem == 0) {
+        n.webServer = !n.webServer;
+        std::printf("OMOS: network: web server %s\n", n.webServer ? "on" : "off");
+        SaveNetwork(n);
+    } else if (view.netItem == 1 && n.fixedAddress) {
+        n.fixedAddress = false;
+        n.address = n.mask = n.gateway = n.dns1 = n.dns2 = {};
+        std::printf("OMOS: network: automatic address\n");
+        SaveNetwork(n);
+    } else if (view.netItem == 1) {
+        net::Status now = net::GetStatus();
+        form.network = n;
+        form.texts = {now.address, now.mask, now.gateway, now.dns1};
+        AskAddress(0);
+    } else if (view.netItem == 2) {
+        OpenTextBox("TIME SERVER", n.timeServer.data(), "TIME.CLOUDFLARE.COM", settings::HOST_LENGTH, [](const std::string &text) -> std::string {
+            if (!text.empty() && !settings::IsHostName(text.c_str()))
+                return "this is not a server's name";
+            settings::Network changed = current.network;
+            changed.timeServer = {};
+            std::copy(text.begin(), text.end(), changed.timeServer.begin());
+            std::printf("OMOS: network: time server %s\n", text.empty() ? "default" : text.c_str());
+            SaveNetwork(changed);
+            return "";
+        });
+    } else {
+        net::SetClockNow();
+    }
+}
+
+// The NETWORK tab's lines, made again while it is shown.
+void ShowNetwork()
+{
+    using report::Tone;
+    net::Status now = net::GetStatus();
+    std::vector<report::Line> &lines = view.networkLines;
+    lines.clear();
+    bool up = now.link == net::Link::UP;
+    lines.push_back({"STATE", up ? "CONNECTED" : now.link == net::Link::NO_CABLE ? "NO CABLE" : now.link == net::Link::NO_ADDRESS ? "NO ADDRESS: IS THE CABLE IN?" : "STARTING...",
+                     up ? Tone::GOOD : now.link == net::Link::STARTING ? Tone::DIM : Tone::WARN});
+    if (up) {
+        lines.push_back({"ADDRESS", now.address, Tone::NORMAL});
+        lines.push_back({"FROM", now.source, Tone::DIM});
+        lines.push_back({"GATEWAY", now.gateway.empty() ? "NONE" : now.gateway, Tone::DIM});
+        lines.push_back({"DNS SERVER", now.dns1.empty() ? "NONE" : now.dns1, Tone::DIM});
+    }
+    lines.push_back({"WEB SERVER", "", Tone::HEADING});
+    if (!current.network.webServer) {
+        lines.push_back({"STATE", "OFF", Tone::NORMAL});
+    } else {
+        lines.push_back({"OPEN", now.serving && up ? "HTTP://" + now.address + "/" : "WAITING FOR THE NETWORK", now.serving && up ? Tone::GOOD : Tone::WARN});
+        lines.push_back({"", "ANYONE ON THIS NETWORK CAN CHANGE THE BANKS WHILE IT IS ON", Tone::WARN});
+    }
+    lines.push_back({"CLOCK", "", Tone::HEADING});
+    static const std::optional<xodk::console::settings::TimeZone> zone = xodk::console::settings::GetTimeZone();
+    bool zoned = zone && zone->standardName[0] != 0;
+    std::time_t seconds = std::time(nullptr);
+    std::tm *local = zoned ? std::localtime(&seconds) : std::gmtime(&seconds);
+    char text[48] = "";
+    std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", local);
+    lines.push_back({"TIME", std::string(text) + " " + (!zoned ? "UTC (NO TIME ZONE SET)" : local->tm_isdst > 0 ? zone->daylightName : zone->standardName), Tone::NORMAL});
+    lines.push_back({"SET FROM", now.timeServer, Tone::DIM});
+    lines.push_back({"STATE", now.clock == net::ClockState::SET ? "SET" : now.clock == net::ClockState::FAILED ? "NO ANSWER: TRYING AGAIN EACH MINUTE" : "WAITING FOR THE NETWORK",
+                     now.clock == net::ClockState::SET ? Tone::GOOD : now.clock == net::ClockState::FAILED ? Tone::WARN : Tone::DIM});
+}
+
 // A press while nothing is over the tabs.
 void ListLevelPress(Button button, bool chip)
 {
     if (TabPress(button))
         return;
+    if (button == Button::BACK) {
+        AskPower();
+        return;
+    }
     switch (view.tab) {
     case screen::TAB_BANKS:
         if (chip)
@@ -1475,6 +1731,11 @@ void ListLevelPress(Button button, bool chip)
         break;
     case screen::TAB_EEPROM:
     case screen::TAB_DISK: ReportPress(button); break;
+    case screen::TAB_SETTINGS:
+    case screen::TAB_NETWORK:
+        if (button == Button::X)
+            OpenNetMenu();
+        break;
     default: break;
     }
 }
@@ -1497,6 +1758,7 @@ void Press(Button button)
             view.mode = screen::Mode::LIST;
         break;
     case screen::Mode::KEYBOARD: KeyboardPress(button); break;
+    case screen::Mode::NET_MENU: NetMenuPress(button); break;
     default: break;
     }
 }
@@ -1507,6 +1769,223 @@ void PressWithoutChip(Button button)
 {
     if (view.mode == screen::Mode::LIST)
         ListLevelPress(button, false);
+    else if (view.mode == screen::Mode::CHOICE)
+        ChoicePress(button);
+    else if (view.mode == screen::Mode::NOTICE)
+        view.mode = screen::Mode::LIST;
+}
+
+// --- The web page's commands (docs/network.md sections 5 and 6). They run here, on the manager's own thread, by the same plans and
+// saves as the console's buttons; net.cpp keeps the network away from the chip.
+
+// Why no command is taken now, for the page; "" when one is.
+std::string WebBusy()
+{
+    if (device == nullptr)
+        return "no modchip was found";
+    if (device->Faulted())
+        return "the flash driver stopped: turn the console off at its power button";
+    if (chipSettings.Newer())
+        return NEWER_SETTINGS_HELP;
+    if (view.mode == screen::Mode::WORKING)
+        return "a change is running";
+    if (view.mode != screen::Mode::LIST && view.mode != screen::Mode::COUNTDOWN)
+        return "the console is in use: close what is open there first";
+    return "";
+}
+
+std::string WebState()
+{
+    using http::Quote;
+    std::string text = "{\"version\":" + Quote(VERSION) + ",\"chip\":" + Quote(view.chipName) + ",\"busy\":" + Quote(WebBusy()) + ",\"foreign\":" +
+                       (chipSettings.foreignA || chipSettings.foreignB ? "true" : "false");
+    bool counting = view.mode == screen::Mode::COUNTDOWN;
+    text += ",\"countdown\":" + std::to_string(counting ? static_cast<int>(view.countdownLeft) + 1 : -1) + ",\"starts\":" + Quote(view.countdownName) + ",\"banks\":[";
+    bool first = true;
+    for (const screen::Row &row : view.rows) {
+        if (row.tsop)
+            continue;
+        const char *holds = row.unfinished ? "Not finished: write it again or erase it" : !row.scanned ? "Reading" : row.erased ? "Empty" : row.found ? "Found, no record" : "An image";
+        text += std::string(first ? "" : ",") + "{\"slot\":" + std::to_string(row.slot) + ",\"size\":" + std::to_string(row.size) + ",\"name\":" + Quote(row.name) +
+                ",\"holds\":" + Quote(holds) + ",\"hash\":" + Quote(row.scanned && !row.erased ? row.hash : "") + ",\"auto\":" + (row.isDefault ? "true" : "false") + "}";
+        first = false;
+    }
+    text += "],\"work\":";
+    if (view.mode == screen::Mode::WORKING)
+        text += "{\"title\":" + Quote(view.workTitle) + ",\"step\":" + Quote(view.workStep) + ",\"done\":" + std::to_string(std::clamp(view.workFraction, 0.0f, 1.0f)) + "}";
+    else
+        text += "null";
+    text += ",\"result\":{\"id\":" + std::to_string(web.resultId) + ",\"good\":" + (web.good ? "true" : "false") + ",\"title\":" + Quote(web.title) + ",\"detail\":" +
+            Quote(web.detail) + "}}";
+    return text;
+}
+
+// Gives the page the state, a few times a second at most, or now.
+void PublishState(bool now)
+{
+    static Clock::time_point last;
+    if (!now && Clock::now() - last < std::chrono::milliseconds(200))
+        return;
+    last = Clock::now();
+    std::vector<uint32_t> sizes;
+    if (device != nullptr) {
+        for (const chip::Slot &s : device->Slots()) {
+            if (device->IsUserSlot(s.id))
+                sizes.push_back(s.size);
+        }
+        std::sort(sizes.begin(), sizes.end());
+        sizes.erase(std::unique(sizes.begin(), sizes.end()), sizes.end());
+    }
+    net::Publish(WebState(), WebBusy(), std::move(sizes));
+}
+
+// The plan in job, for the page; it waits for the browser's answer.
+net::Answer WebPlan()
+{
+    using http::Quote;
+    web.plan++;
+    web.waiting = true;
+    web.since = Clock::now();
+    std::string text = "{\"plan\":" + std::to_string(web.plan);
+    if (!job.plan.Ready()) {
+        ShowPicks();
+        text += ",\"ready\":false,\"question\":" + Quote("Not enough room for " + job.image.name + " (" + bankplan::SizeText(job.image.bytes.size()) + ")") + ",\"note\":" +
+                Quote(view.pickNote) + ",\"picks\":[";
+        for (size_t i = 0; i < view.picks.size(); i++) {
+            const screen::PickRow &row = view.picks[i];
+            text += std::string(i == 0 ? "" : ",") + "{\"slot\":" + std::to_string(row.slot) + ",\"size\":" + std::to_string(row.size) + ",\"name\":" + Quote(row.name) +
+                    ",\"auto\":" + (row.isDefault ? "true" : "false") + ",\"picked\":" + (row.picked ? "true" : "false") + "}";
+        }
+        return {200, text + "]}"};
+    }
+    bool erase = job.purpose == bankplan::Purpose::ERASE;
+    uint32_t size = erase ? job.state.Find(job.from)->size : static_cast<uint32_t>(job.image.bytes.size());
+    bankplan::Text words = bankplan::Describe(job.state, job.plan, job.purpose, erase ? "" : job.image.name, size, job.from);
+    if (chipSettings.foreignA || chipSettings.foreignB)
+        words.lines.push_back("LOST: ANOTHER FIRMWARE'S SETTINGS, WHERE OMOS KEEPS ITS OWN");
+    std::printf("OMOS: web: plan %u: %s\n", web.plan, words.question.c_str());
+    text += ",\"ready\":true,\"question\":" + Quote(words.question) + ",\"yes\":" + Quote(words.yes) + ",\"lines\":[";
+    for (size_t i = 0; i < words.lines.size(); i++)
+        text += std::string(i == 0 ? "" : ",") + Quote(words.lines[i]);
+    return {200, text + "]}"};
+}
+
+// A listed bank the request names, or nullptr.
+const screen::Row *WebSlot(const http::Request &request, const char *name)
+{
+    long slot = request.Number(name, 9);
+    for (const screen::Row &row : view.rows) {
+        if (!row.tsop && row.slot == slot)
+            return &row;
+    }
+    return nullptr;
+}
+
+// Carries out a command, or makes its plan. *runPlan: the plan is to run once the browser has its answer.
+net::Answer WebCommand(net::Command &command, bool *runPlan)
+{
+    const http::Request &request = command.request;
+    const std::string &path = request.path;
+    if (std::string busy = WebBusy(); !busy.empty())
+        return {409, busy};
+    if (view.mode == screen::Mode::COUNTDOWN)
+        return {409, "the console is about to start its auto-boot bank: choose to stay in omos first"};
+    if (path == "/api/stay")
+        return {200, "{}"};
+    if (path == "/api/cancel") {
+        EndJob();
+        return {200, "{}"};
+    }
+    const screen::Row *row = WebSlot(request, "slot");
+    if (path == "/api/upload" || path == "/api/erase") {
+        bool erase = path == "/api/erase";
+        const screen::Row *replaced = erase ? row : WebSlot(request, "replace");
+        if (erase ? row == nullptr : replaced == nullptr && request.Number("replace", 0) != 0 && !request.Get("replace").empty())
+            return {400, "there is no such bank"};
+        EndJob();
+        job.purpose = erase ? bankplan::Purpose::ERASE : replaced != nullptr ? bankplan::Purpose::REPLACE : bankplan::Purpose::ADD;
+        job.from = replaced != nullptr ? replaced->slot : 0;
+        job.path = "browser " + command.peer;
+        job.image.bytes = std::move(command.image);
+        job.image.name = files::Shown(request.Get("name")).substr(0, settings::NAME_LENGTH);
+        if (chip::Result r = bankplan::ReadState(*device, current, &job.state); r != chip::Result::OK) {
+            EndJob();
+            return {409, std::string("the banks could not be read: ") + chip::ResultName(r)};
+        }
+        if (erase)
+            job.plan = bankplan::MakeErasePlan(job.state, job.from);
+        else
+            PlanImage();
+        return WebPlan();
+    }
+    if (path == "/api/pick" || path == "/api/apply") {
+        if (!web.waiting || request.Number("plan", 999999999) != static_cast<long>(web.plan))
+            return {409, "the banks changed, or this waited too long: start again"};
+        if (path == "/api/apply") {
+            if (!job.plan.Ready())
+                return {400, "there is not enough room yet"};
+            *runPlan = true;
+            return {202, "{}"};
+        }
+        job.removed = job.purpose == bankplan::Purpose::REPLACE ? std::vector<uint8_t>{job.from} : std::vector<uint8_t>{};
+        std::vector<uint8_t> removable = bankplan::Removable(job.state);
+        for (char c : request.Get("remove")) {
+            uint8_t slot = static_cast<uint8_t>(c - '0');
+            if (std::find(removable.begin(), removable.end(), slot) != removable.end() && std::find(job.removed.begin(), job.removed.end(), slot) == job.removed.end())
+                job.removed.push_back(slot);
+        }
+        PlanJob();
+        return WebPlan();
+    }
+    if ((chipSettings.foreignA || chipSettings.foreignB) && request.Get("foreign") != "replace")
+        return {409, "another firmware's settings are where omos keeps its own: they are replaced only when you say so"};
+    if (path == "/api/rename") {
+        if (row == nullptr)
+            return {400, "there is no such bank"};
+        settings::Rename(&current, row->slot, files::Shown(request.Get("name")).c_str());
+        std::printf("OMOS: web: rename %u: \"%s\"\n", row->slot, settings::NameOf(current, row->slot));
+        SaveSettings("rename", true);
+    } else {
+        if (row == nullptr && request.Number("slot", 0) != 0)
+            return {400, "there is no such bank"};
+        if (row != nullptr && (row->unfinished || !row->scanned || row->erased))
+            return {409, "this bank holds no whole image"};
+        current.defaultSlot = row != nullptr ? row->slot : 0;
+        std::printf("OMOS: web: default bank %u\n", current.defaultSlot);
+        SaveSettings("default", true);
+    }
+    BuildRows();
+    return {200, "{}"};
+}
+
+// Takes what a browser asked since the last frame.
+void ServeWeb()
+{
+    if (web.waiting && Clock::now() - web.since > WEB_PLAN_LIMIT) {
+        std::printf("OMOS: web: plan %u: no answer, dropped\n", web.plan);
+        EndJob();
+    }
+    std::optional<net::Command> command = net::Take();
+    if (command) {
+        std::printf("OMOS: web: %s from %s\n", command->request.path.c_str(), command->peer.c_str());
+        bool runPlan = false;
+        web.peer = command->peer;
+        net::Answer answer = WebCommand(*command, &runPlan);
+        if (runPlan) {
+            view.mode = screen::Mode::WORKING;  // so the page sees it running from its next look on
+            view.workTitle = "STARTING";
+            view.workStep = "";
+            view.workFraction = 0;
+        }
+        PublishState(true);
+        net::Reply(std::move(answer));
+        if (runPlan)
+            RunJob(bank_change::Consent::REPLACE);
+        web.peer.clear();
+        PublishState(true);
+        return;
+    }
+    PublishState();
 }
 
 // --- Start-up
@@ -1616,6 +2095,7 @@ bool AnyHeld()
 int main()
 {
     std::printf("OMOS manager %s\n", omos::VERSION);
+    settings::writer = omos::VERSION;
     if (!bus.Open()) {
         std::printf("OMOS: the flash window could not be mapped\n");
         return 1;
@@ -1633,6 +2113,9 @@ int main()
                 view.console.region.c_str());
     if (device != nullptr)
         BuildRows();
+    view.webServer = current.network.webServer;
+    screen::Draw(view);
+    net::Start(current.network);  // on its own thread: nothing here waits for it
 
     if (device != nullptr && chipSettings.Newer()) {
         view.status = "newer omos's settings kept: no changes";
@@ -1664,17 +2147,25 @@ int main()
                         cancelled = true;
                 }
                 cancelled = cancelled || AnyHeld();
+                if (std::optional<net::Command> command = net::Take()) {  // a browser: it can stop the countdown, nothing else
+                    bool stay = command->request.path == "/api/stay";
+                    net::Reply(stay ? net::Answer{200, "{}"} : net::Answer{409, "the console is about to start its auto-boot bank: choose to stay in omos first"});
+                    if (stay)
+                        std::printf("OMOS: web: stay from %s\n", command->peer.c_str());
+                    cancelled = cancelled || stay;
+                }
                 float left = std::chrono::duration<float>(end - Clock::now()).count();
                 if (cancelled || left <= 0)
                     break;
                 view.countdownLeft = left;
+                PublishState();
                 screen::Draw(view);
             }
             if (!cancelled) {
                 std::printf("OMOS: auto-boot: booting slot %u\n", current.defaultSlot);
                 Boot(current.defaultSlot);
             }
-            std::printf("OMOS: auto-boot cancelled by a button\n");
+            std::printf("OMOS: auto-boot cancelled by a button\n");  // or by a browser's STAY
             view.mode = screen::Mode::LIST;
             // Let go of the button that cancelled it, so it does not also act on the list.
             while (AnyHeld()) {
@@ -1695,6 +2186,8 @@ int main()
             if (DetectDevice(Clock::duration::zero())) {
                 StartDevice();
                 BuildRows();
+                view.webServer = current.network.webServer;
+                net::Apply(current.network);
                 if (chipSettings.Newer())
                     AskNewer();
             }
@@ -1704,6 +2197,9 @@ int main()
             lastTemperatures = Clock::now();
             facts::ReadTemperatures(&view.console);
         }
+        ServeWeb();
+        if (view.tab == screen::TAB_NETWORK)
+            ShowNetwork();
         gamepad::ButtonEvent event;
         while (NextEvent(&event)) {
             if (event.pressed && device != nullptr)

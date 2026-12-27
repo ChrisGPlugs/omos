@@ -13,6 +13,8 @@ extern "C" {
 __declspec(dllimport) void *__stdcall MmMapIoSpace(unsigned long PhysicalAddress, unsigned long NumberOfBytes, unsigned long Protect);
 __declspec(dllimport) void __stdcall HalReturnToFirmware(unsigned long Routine);
 __declspec(dllimport) long __stdcall HalWriteSMBusValue(unsigned char Address, unsigned char Command, unsigned char WriteWord, unsigned long Value);
+__declspec(dllimport) void __stdcall HalInitiateShutdown(void);
+__declspec(dllimport) long __stdcall NtSetSystemTime(const int64_t *SystemTime, int64_t *PreviousTime);
 }
 
 namespace omos::console {
@@ -115,6 +117,24 @@ chip::Result BootSlot(chip::Chip &chip, uint8_t slot, Restart restart, void (*be
     for (;;) {
         // The console restarts.
     }
+}
+
+void PowerOff()
+{
+    HalInitiateShutdown();
+}
+
+void RestartOnly()
+{
+    HalReturnToFirmware(HAL_REBOOT_ROUTINE);
+    for (;;) {
+        // The console restarts.
+    }
+}
+
+bool SetClock(int64_t time)
+{
+    return NtSetSystemTime(&time, nullptr) >= 0;
 }
 
 }  // namespace omos::console

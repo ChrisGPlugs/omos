@@ -152,7 +152,7 @@ console's own flash (TSOP), and:
 | START | the tools: ADD A BIOS (from any row, the TSOP's too), REPLACE THIS BIOS, COPY THIS BIOS (not on the 1 MB Aladdin, which has one user bank), erase, verify against the hash recorded when it was written, check the flash guard; each asks first, and where something is written or erased, NO is selected first |
 
 The other tabs: **SETTINGS** (the copy in use, auto-boot, what each settings slot holds), **EEPROM** and **HARD DISK** (the console report),
-**ABOUT** (the name and the credits). On a Xenium the EEPROM tab also shows the **EEPROM backup in the modchip** (none, stored and verified,
+**NETWORK** (below), **ABOUT** (the name and the credits). **BACK** on the tabs opens RESTART OMOS, POWER OFF and POWER OFF AND ON, with CANCEL first. On a Xenium the EEPROM tab also shows the **EEPROM backup in the modchip** (none, stored and verified,
 whether it matches this console, an unfinished removal, a conflict; never its bytes), and in builds with settings saving on, X offers what
 applies: back it up into the modchip, restore it to this console (a copy of the console's EEPROM goes to `E:\OMOS\EEPROM` first), remove it,
 finish a removal, and save a copy to the hard disk. Each asks first; B answers no. The 1 MB Aladdin keeps no backup in its settings
@@ -164,6 +164,25 @@ one piece, it moves one 256 KiB image, with its name, hash and auto-boot. When t
 what to remove. Then one question shows the whole plan, naming every image that is lost, with NO selected first. The 1 MB Aladdin has one
 256 KiB bank and refuses other sizes. The rules are in [`docs/bank_sizes.md`](docs/bank_sizes.md), the decision is 68. Tested in xemu
 and on an OpenXenium and a genuine Xenium-ICE.
+
+**The network** (since 0.2). OMOS starts the network in the background each time it starts, gets an address (a fixed one from its own settings,
+else the hard disk's network settings, else DHCP) and sets the console's clock from `time.cloudflare.com`, or from the time server you name. It never
+waits for the network, and works as before without a cable. X on the SETTINGS or NETWORK tab changes these.
+
+The **web server** is off until you turn it on there; from then on it starts with OMOS. Open the address on the NETWORK tab in a browser on the
+same network to see the banks, send a BIOS image, replace, erase and rename banks and set auto-boot. The page shows the same plan as the console,
+with NO selected first, and nothing is written before you say yes.
+
+- **There is no password.** While the web server is on, anyone on your network can change or erase the banks. Turn it off when you do not need it,
+  and never forward its port to the internet.
+- The boot bank, the manager and the EEPROM cannot be reached from a browser, so OMOS still starts whatever is sent.
+- Other web sites cannot send requests to it through your browser.
+- It runs only while OMOS is on the screen. With an auto-boot bank set, "Stay in OMOS" in the page stops the countdown.
+
+Design and limits: [`docs/network.md`](docs/network.md).
+
+**PC-formatted USB sticks** (since 0.2). ADD A BIOS and the flash tool read FAT16, FAT32 and exFAT sticks as well as Xbox-formatted units, so a file can
+be copied on a PC. Sticks are only read, never written or formatted; NTFS is not read. See [`docs/usb_sticks.md`](docs/usb_sticks.md).
 
 How long it takes (OpenXenium, 0.1.2): moving a 256 KiB image about 9 s, writing 512 KiB about 18 s, writing 1 MiB 28 to 36 s. Empty space
 (0xFF) is not programmed, so the time follows the data in the file; a completely full 1 MiB image is estimated at 45 s. Leave the console on
@@ -207,6 +226,7 @@ make -C tests/host                            # the host tests alone
 python3 -I tools/omos_pack.py --boot BOOT.bin --title apps/manager/build/OMOS/OMOS.iso --out omos.bin \
     --bank 3=a_256k.bin --bank 8=b_512k.bin --settings --layout 2 --default 3 --name "3=My BIOS"
 ```
+The host tests need `mtools` (`sudo apt install mtools`), which makes the FAT test sticks.
 Each suite lists its cases at the top (`test_boot.py`, `test_manager.py`, `test_settings.py`, `test_media.py`). Each case is judged from the
 manager's COM1 log (a serial kernel), xemu's chip log, the kernel's fatal error code and, for a bank boot, the splash the booted bank's 2BL
 copied into RAM (each test image has its own colour, so it names the bank). Evidence: `out/tests/<suite>_<time>/`.

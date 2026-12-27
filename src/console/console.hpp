@@ -43,4 +43,12 @@ enum class Restart : uint8_t {
 // null) runs once the bank is taken, just before the restart.
 [[nodiscard]] chip::Result BootSlot(chip::Chip &chip, uint8_t slot, Restart restart, void (*beforeRestart)() = nullptr);
 
+// Turns the console off as the kernel does it: the disk is spun down first. Returns at once; the power goes a moment later.
+void PowerOff();
+// Restarts without selecting a bank (no chip was found).
+[[noreturn]] void RestartOnly();
+
+// Sets the kernel's clock and the clock chip: 100 ns units since 1601, UTC.
+[[nodiscard]] bool SetClock(int64_t time);
+
 }  // namespace omos::console
