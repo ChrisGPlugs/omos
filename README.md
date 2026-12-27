@@ -226,7 +226,7 @@ make -C tests/host                            # the host tests alone
 python3 -I tools/omos_pack.py --boot BOOT.bin --title apps/manager/build/OMOS/OMOS.iso --out omos.bin \
     --bank 3=a_256k.bin --bank 8=b_512k.bin --settings --layout 2 --default 3 --name "3=My BIOS"
 ```
-The host tests need `mtools` (`sudo apt install mtools`), which makes the FAT test sticks.
+The host tests need `mtools`, which makes the FAT test sticks; the exFAT hard disk cases need `exfatprogs` and `qemu-utils` (`sudo apt install mtools exfatprogs qemu-utils`).
 Each suite lists its cases at the top (`test_boot.py`, `test_manager.py`, `test_settings.py`, `test_media.py`). Each case is judged from the
 manager's COM1 log (a serial kernel), xemu's chip log, the kernel's fatal error code and, for a bank boot, the splash the booted bank's 2BL
 copied into RAM (each test image has its own colour, so it names the bank). Evidence: `out/tests/<suite>_<time>/`.

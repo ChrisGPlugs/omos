@@ -38,6 +38,17 @@ const char *NameOf(gamepad::Button button)
     }
 }
 
+// The buttons said to be down and seen up now: a harness that presses one again waits for this, or the title would see one long press.
+void Release(uint32_t buttons)
+{
+    for (int i = 0; i < gamepad::BUTTON_COUNT; i++) {
+        auto button = static_cast<gamepad::Button>(i);
+        if ((buttons & reported & gamepad::MakeButtonMask(button)) != 0 && NameOf(button) != nullptr)
+            std::printf("PAD: %s up\n", NameOf(button));
+    }
+    reported &= ~buttons;
+}
+
 void Report(uint32_t buttons)
 {
     for (int i = 0; i < gamepad::BUTTON_COUNT; i++) {
@@ -57,7 +68,7 @@ void Taken(const gamepad::ButtonEvent &event)
     if (event.pressed)
         Report(bit);
     else
-        reported &= ~bit;
+        Release(bit);
 }
 
 void Frame()
@@ -66,7 +77,7 @@ void Frame()
         std::printf("PAD: on\n");
     on = true;
     uint32_t held = gamepad::GetHeldButtons();
-    reported &= held;
+    Release(~held);
     Report(held & lastFrame);
     lastFrame = held;
 }

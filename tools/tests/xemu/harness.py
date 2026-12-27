@@ -192,6 +192,43 @@ def make_disk(path, files, log=None):
     return path
 
 
+def oxos_exfat():
+    """OXOS's exFAT disk builder and checker (OXOS/tests/exfat.py)."""
+    folder = os.path.join(OXOS, "tests")
+    if folder not in sys.path:
+        sys.path.append(folder)
+    import exfat
+    return exfat
+
+
+def make_exfat_disk(path, files):
+    """An 8 GB hard disk image with one exFAT volume, as OXOS uses it (/E is drive E:), holding files (["HOST=E:\\FOLDER\\NAME", ...])."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    disk = oxos_exfat().Builder(8 << 30)
+    for file in files:
+        host, _, name = file.partition("=")
+        disk.add("/" + name.replace(":", "", 1).replace("\\", "/"), open(host, "rb").read())
+    disk.write(path, raw=True)
+    return path
+
+
+def check_exfat_disk(path, work):
+    """What is wrong with the exFAT volume on the disk image path, by OXOS's checker and by this PC's fsck.exfat: [] when nothing."""
+    x = oxos_exfat()
+    volume = x.EXFAT(x.open_image(path))
+    problems = [str(p) for p in volume.check()[0]]
+    ran = x.fsck_exfat(path, volume.lba, work)
+    if ran is None:
+        return problems + ["fsck.exfat or qemu-img is not installed (exfatprogs, qemu-utils)"]
+    return problems + [f"fsck.exfat: {where} {what}" for where, what in x.fsck_errors(ran[1])]
+
+
+def read_off_exfat(path, name):
+    """The bytes of name ("E:\\FOLDER\\FILE") on the exFAT disk image path."""
+    x = oxos_exfat()
+    return bytes(x.EXFAT(x.open_image(path)).read_file("/" + name.replace(":", "", 1).replace("\\", "/")))
+
+
 def make_unit(path, files, log=None):
     """A memory unit image holding files (["HOST=\\FOLDER\\NAME", ...])."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -854,6 +891,13 @@ def run_steps(q, p, out, steps, pad, fatal_at, bugcheck_at, state, t0):
         if log.rfind("PAD: on", reported_from) <= log.rfind("PAD: off", reported_from):
             pad.press(button)
             return
+        # The same button again: only once the title saw it up. Busy since (reading a folder), it would take both presses for one long one.
+        presses = [m.start() for m in re.finditer(rf"PAD: {button}[\r\n]", log) if m.start() > log.rfind("PAD: on")]
+        down, up = presses[-1] if presses else -1, f"PAD: {button} up"
+        while down >= 0 and up not in log[down:] and time.time() - start < PRESS_LIMIT and p.poll() is None:
+            time.sleep(0.02)
+            log = serial()
+        start = time.time()
         mark, line, taken = len(log), re.compile(rf"PAD: {button}[\r\n]"), False
         pad.set(button, True)
         while not taken and time.time() - start < PRESS_LIMIT and p.poll() is None:

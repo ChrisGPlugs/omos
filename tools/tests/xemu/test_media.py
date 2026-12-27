@@ -11,6 +11,7 @@ Cases (Xenium: the image with slots 3, 4 and 8; Aladdin: its one user bank, slot
   write_hdd        a FATX disk holds an image and a file no bank takes (Xenium: 300 KiB; Aladdin: 512 KiB) in E:\\OMOS\\BIOS: that file is refused, the
                    image is written (Xenium: slot 3's image into slot 4; Aladdin: slot 4's into slot 3), its hash recorded, the rescan reads it,
                    and the bank then boots the image's splash
+  write_exfat_hdd  the same from an exFAT hard disk, which the kernel shows as the same drives; OXOS's checker and fsck.exfat find the disk whole afterwards
   write_mu         a memory unit in front port 2 holds an image (Xenium: slot 4's; Aladdin: slot 5's): written into slot 3, which then boots its
                    splash
   mu_other_layout  a memory unit whose 8 MB volume sits on a 64 MB device (another formatter's layout): found by search, listed, written from
@@ -135,13 +136,17 @@ def media_case(case):
     def fn(ctx, profile, where):
         chip = H.chip_of(profile)
         disk = usb = None
-        if case == "write_hdd":
+        if case in ("write_hdd", "write_exfat_hdd"):
             target, source, name, big, size = HDD[chip]
             odd = os.path.join(where + "_odd.bin")
             os.makedirs(os.path.dirname(odd), exist_ok=True)
             open(odd, "wb").write(H.pattern(size, 7))
-            disk = H.make_disk(os.path.join(where + "_disk.img"), [f"{ctx.images.file(source)}=E:\\OMOS\\BIOS\\{name}",
-                                                                    f"{odd}=E:\\OMOS\\BIOS\\{big}"], log=os.path.join(ctx.out, "media.log"))
+            files = [f"{ctx.images.file(source)}=E:\\OMOS\\BIOS\\{name}", f"{odd}=E:\\OMOS\\BIOS\\{big}"]
+            disk = where + "_disk.img"
+            if case == "write_hdd":
+                H.make_disk(disk, files, log=os.path.join(ctx.out, "media.log"))
+            else:
+                H.make_exfat_disk(disk, files)
             os.remove(odd)
             steps = hdd_steps(chip)
         elif case.startswith("stick_"):
@@ -154,6 +159,7 @@ def media_case(case):
         run = H.boot(image(ctx, chip, "a"), where, steps, profile, disk=disk, usb_storage=usb, kernel_map=H.FLASHBOOT_DIR[chip],
                      window=ctx.window, timeout=300)
         same = usb is None or H.sha256_of(usb) == before
+        problems = H.check_exfat_disk(disk, os.path.dirname(disk)) if case == "write_exfat_hdd" else []
         for media in (disk, usb):
             if media and os.path.exists(media):
                 os.remove(media)
@@ -166,13 +172,15 @@ def media_case(case):
             ok = bool(m) and "the top folder (sector 16) is not a FATX folder (first entry name length 4)" in m.group(1) \
                 and "OMOS: write" not in serial and "aladdin_flash" not in run.xemu
             return ok, f"browser: {m.group(1) if m else None}; nothing written"
+        if problems:
+            return False, f"the exFAT disk is damaged: {problems[:4]}"
         if usb and not same:
             return False, "the stick was written to"
         if case in ("stick_ntfs", "stick_pulled"):
             said = re.search(r"OMOS: usb stick \d+ .*" if case == "stick_pulled" else r"OMOS: usb stick \d+ \\: NTFS cannot be read here; use FAT32 or exFAT", serial)
             untouched = "OMOS: write" not in serial and "aladdin_flash" not in run.xemu
             return bool(said) and untouched and run.rc == 0, f"browser: {said and said.group(0)}; nothing written: {untouched}; steps ended with {run.rc}"
-        ok, why = judge_write(chip, "write_hdd" if case == "write_hdd" else "write_mu", ctx.images, run)
+        ok, why = judge_write(chip, "write_hdd" if disk else "write_mu", ctx.images, run)
         if case == "mu_leftover":
             note = "33 folder slots hold no FATX entry (left by an earlier use) and are not shown" in serial
             return ok and note, f"skipped slots noted: {note}; " + why
@@ -187,6 +195,7 @@ def media_case(case):
 XEMU, A = ("xemu",), ("aladdin1mb",)
 CASES = [
     H.Case("write_hdd", media_case("write_hdd"), standard=XEMU + A, full=H.ALL),
+    H.Case("write_exfat_hdd", media_case("write_exfat_hdd"), standard=XEMU, full=XEMU + A),
     H.Case("write_mu", media_case("write_mu"), standard=XEMU + A, full=H.ALL),
     H.Case("mu_other_layout", media_case("mu_other_layout"), standard=A, full=XEMU + A),
     H.Case("mu_leftover", media_case("mu_leftover"), standard=A, full=XEMU + A),

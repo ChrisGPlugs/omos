@@ -286,6 +286,7 @@ Where each behaviour is tested. Decision 59 lists where each test of the old lay
 | Bank sizes: where an image goes, moves, removals, the question's text | test_bankplan | test_bank_sizes |
 | Power cuts in a move, a join and a split | test_bankplan | test_bank_power_cut move, layout_join, layout_split |
 | Writing a bank from a disk or memory unit | test_memory_units (short reads) | test_media |
+| An exFAT hard disk: a bank written from it, an EEPROM copy written to it, the disk whole afterwards | | test_media write_exfat_hdd, test_eeprom_backup to_exfat |
 | Writing a bank from a PC-formatted stick | check_pc_volumes.py (every format, damaged sticks) | test_media stick_*, test_flash_tool stick |
 | The flash tool's install, manifest and refusals | test_install, check_manifest_regions.py, check_fatx_names.py | test_flash_tool |
 | EEPROM library and backup | test_eeprom, test_eeprom_service, test_settings_backup | test_eeprom_backup |

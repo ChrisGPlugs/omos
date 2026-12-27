@@ -719,3 +719,15 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     - **With the driver stopped**, BACK offers only POWER OFF.
     - **Tests:** the emulated chips save their flash file half a second after the last write, so every `test_network` case waits longer than
       that before it ends; a comparison made sooner could miss a write.
+
+77. **A button is pressed again only once the title saw it up** (2026-12-27; adds to decision 71). The 0.2.0 standard tier lost two presses in
+    `test_media`: the second of two A presses 0.3 s apart, while the manager was reading a folder. The titles read the pad between jobs, so both
+    looked like one long press. `src/pad_log/` now prints `PAD: A up` too, and the harness waits for that line before it presses the same button
+    again. On a console the same quick second tap while a folder is read does nothing; pressing again works.
+
+78. **LZMA packing of the manager waits for a later milestone** (ChrisGPlugs, 2026-12-27). It would free about 58 KB, but the boot kernel would have to unpack
+    it, which needs hardware tests on every board. 0.2.0 fits without it.
+
+79. **exFAT hard disks are tested** (2026-12-27). The OXOS kernel shows the folders of an exFAT hard disk as the usual drives and both reads and
+    writes them, so OMOS has no code for it. Tests: `test_media` write_exfat_hdd and `test_eeprom_backup` to_exfat, on a disk built for each run by
+    OXOS's own tools, checked afterwards by its checker and by `fsck.exfat`.

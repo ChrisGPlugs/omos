@@ -20,6 +20,7 @@ Cases (genuine-ice, a FATX hard disk attached):
                X, FINISH: the older slot erased, the newest kept byte for byte
   conflict     two copies of the same generation with different backups: the settings save (Y) is refused; X, REMOVE BOTH: neither left
   to_disk      X, SAVE A COPY: the file in E:\\OMOS\\EEPROM holds the console's EEPROM; the flash keeps every byte
+  to_exfat     to_disk on an exFAT hard disk, which OXOS's checker and fsck.exfat find whole afterwards
   library      (no modchip: OXOS's serial kernel through the workspace's tools/xodk-run.sh) tests/titles/eepromtest, the EEPROM library's
                checks against xemu's EEPROM: RESULT: PASSED. Listed under the xemu profile
 Output: DIR/<profile>/<case>/ (serial.log, screenshots) and DIR/summary.txt; exit status 0 when every case passed.
@@ -103,7 +104,7 @@ def steps(case):
         return LIST_START + ["press:Y", "until:settings saved (default)@60", "wait:1", "shot:refused", "press:A", "wait:0.5"] + TAB + [
             "shot:tab", "press:X", "wait:0.5", "shot:menu", "press:A", "wait:0.5", "shot:question", "press:A", "until:eeprom backup: remove@120",
             "wait:1.5", "shot:removed", "press:A", "wait:1"]
-    if case == "to_disk":
+    if case in ("to_disk", "to_exfat"):
         return LIST_START + TAB + ["press:X", "wait:0.5", "shot:menu", "press:DOWN", "press:A", "wait:0.5", "shot:question", "press:A",
                                    "until:eeprom backup: to disk@60", "wait:1.5", "shot:saved", "press:A", "wait:1"]
     raise ValueError(case)
@@ -159,7 +160,7 @@ def judge(case, before, after, serial, eeprom_before, eeprom_after, disk_file):
             ok = ok and "settings saved (default): TWO CONFLICTING EEPROM BACKUPS" in serial
         return ok, (f"removed: {removed.group(0) if removed else None}; the image's bytes in the flash: {not gone}; erased slots "
                     f"{[hex(x) for x in erased]}; good copies {[hex(x) for x in kept]}, names kept: {names}; only the settings slots changed: {in_slots}")
-    if case == "to_disk":
+    if case in ("to_disk", "to_exfat"):
         saved = re.search(r"eeprom backup: to disk ok, (E:\\OMOS\\EEPROM\\<serial>_\S+\.bin)", serial)
         ok = bool(saved) and disk_file == console and after == before
         return ok, f"saved: {saved.group(1) if saved else None}; the file is the console's EEPROM: {disk_file == console}; flash unchanged: {after == before}"
@@ -175,7 +176,10 @@ def backup_case(case):
         os.makedirs(os.path.dirname(start), exist_ok=True)
         open(start, "wb").write(before)
         open(readme, "w").write("the OMOS folder for the EEPROM backup tests\n")
-        H.make_disk(disk, [f"{readme}=E:\\OMOS\\readme.txt"], log=os.path.join(ctx.out, "media.log"))
+        if case == "to_exfat":
+            H.make_exfat_disk(disk, [f"{readme}=E:\\OMOS\\readme.txt"])
+        else:
+            H.make_disk(disk, [f"{readme}=E:\\OMOS\\readme.txt"], log=os.path.join(ctx.out, "media.log"))
         eeprom_before = console_eeprom(case)
         run = H.boot(start, where, steps(case), profile, disk=disk, save_flash=True, window=ctx.window, timeout=1800, eeprom=eeprom_before)
         disk_file = None
@@ -184,15 +188,20 @@ def backup_case(case):
             # The log leaves the console's serial out of the file's name (design 3.4): the test knows the synthetic one.
             serial_number = synthetic_eeprom(1)[0x34:0x40].decode("ascii")
             got = os.path.join(where, "copy_from_disk.bin")
-            if H.read_off_disk(disk, m.group(1).replace("<serial>", serial_number), got):
+            if case == "to_exfat":
+                disk_file = H.read_off_exfat(disk, m.group(1).replace("<serial>", serial_number))
+            elif H.read_off_disk(disk, m.group(1).replace("<serial>", serial_number), got):
                 disk_file = open(got, "rb").read()
                 os.remove(got)  # a synthetic image, but no copies are kept
         eeprom_path = os.path.join(where, "eeprom.bin")
         eeprom_after = open(eeprom_path, "rb").read() if os.path.exists(eeprom_path) else b""
+        problems = H.check_exfat_disk(disk, os.path.dirname(disk)) if case == "to_exfat" else []
         for path in (start, disk, readme):
             os.remove(path)
         if run.rc:
             return False, f"xemu runner exit {run.rc} (see runner.log)"
+        if problems:
+            return False, f"the exFAT disk is damaged: {problems[:4]}"
         return judge(case, before, run.flash, run.serial, eeprom_before, eeprom_after, disk_file)
     return fn
 
@@ -204,7 +213,7 @@ def library(ctx, profile, where):
     return ok, f"xodk-run.sh exit {rc}; RESULT: PASSED in serial.log: {'RESULT: PASSED' in serial}" + (f"; {crash.group(0)}" if crash else "")
 
 
-CASES = [H.Case(c, backup_case(c), standard=("genuine-ice",)) for c in ("store", "restore", "remove", "finish", "conflict", "to_disk")]
+CASES = [H.Case(c, backup_case(c), standard=("genuine-ice",)) for c in ("store", "restore", "remove", "finish", "conflict", "to_disk", "to_exfat")]
 CASES.append(H.Case("library", library, standard=("xemu",)))
 
 if __name__ == "__main__":
