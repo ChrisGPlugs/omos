@@ -196,13 +196,13 @@ def flash_case(case):
 
 
 def newer_copy(flash, eeprom=None):
-    """A whole settings copy in slot B as OMOS "0.3.0" might write it, auto-boot on: envelope version 2 (Xenium, layout 2) or record version 2.
-    eeprom: record version 2 in a version 1 envelope that holds this backup."""
+    """A whole settings copy in slot B as OMOS "0.3.0" might write it, auto-boot on: envelope version 2 (Xenium, layout 2) or record version 3.
+    eeprom: record version 3 in a version 1 envelope that holds this backup."""
     _, slot, _, envelope = omos_settings.sectors(len(flash))
     record = bytearray(omos_settings.encode(9, 2 if envelope else 0, 3, 1, {3: "NEWER"}))
     record[20:25] = b"0.3.0"
     if eeprom or not envelope:
-        record[4] = 2
+        record[4] = 3
     record[12:16] = struct.pack("<I", zlib.crc32(bytes(record[16:])))
     omos_settings.place(flash, bytes(record), slot, eeprom=eeprom)
     if envelope and not eeprom:

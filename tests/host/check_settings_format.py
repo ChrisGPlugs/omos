@@ -17,6 +17,9 @@ cases = [
     dict(sequence=7, layout=omos_settings.LAYOUT_UPPER_512, default_slot=8, timeout=12, names={3: "Stock 5838", 8: "Dev kernel"},
          hashes={3: bytes(range(1, 33)), 8: bytes(range(100, 132))}),
     dict(sequence=0xFFFFFFFF, layout=omos_settings.LAYOUT_ONE_MB, default_slot=9, timeout=0, names={9: "X" * 40}),
+    dict(sequence=8, timeout=9, names={3: "Net"}, writer="0.2.0", network={"web": True}),
+    dict(sequence=9, writer="0.2.0", network={"web": False, "time_server": "time.example.org",
+                                              "addresses": ["192.168.1.50", "255.255.255.0", "192.168.1.1", "192.168.1.1", "9.9.9.9"]}),
 ]
 failures = 0
 header = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "settings", "settings.hpp")).read()
@@ -39,6 +42,10 @@ with tempfile.TemporaryDirectory() as tmp:
             if slot in fields["hashes"]:
                 h = fields["hashes"][slot]
                 want += f" hash{slot}={h[0]:02x}{h[15]:02x}"
+        if fields["network"]:
+            n = fields["network"]
+            a = n["addresses"] or ["0.0.0.0"] * 5
+            want += f" web={int(n['web'])} fixed={int(bool(n['addresses']))} address={a[0]} dns2={a[4]} time={n['time_server']}"
         ok = got == want
         failures += not ok
         print(f"{'PASS' if ok else 'FAIL'} settings record {case.get('sequence')}" + ("" if ok else f"\n  C++:    {got}\n  Python: {want}"))

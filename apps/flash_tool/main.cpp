@@ -289,7 +289,7 @@ Outcome Install(layout::ToolScreen &screen, chip::Chip &chip, const images::Foun
             Kilobytes(changed).c_str());
     }
     uint16_t storedSettings = install::StoredSettingsFormat(chip);
-    bool breaking = storedSettings != 0 && storedSettings != loaded.manifest.settingsFormat;
+    bool breaking = storedSettings > loaded.manifest.settingsFormat;  // an older format is read
     if (plan.changedBytes == 0 && !breaking) {
         Log("nothing to write: OMOS %s is already on the chip", loaded.manifest.omosVersion.c_str());
         Notice(screen, "NOTHING TO WRITE", "OMOS " + loaded.manifest.omosVersion + " IS ALREADY ON THE CHIP, BYTE FOR BYTE.", false);

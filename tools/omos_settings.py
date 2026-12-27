@@ -10,7 +10,9 @@ import struct
 import sys
 import zlib
 
-MAGIC, VERSION, RECORD_SIZE = 0x54534D4F, 1, 512
+MAGIC, VERSION, RECORD_SIZE = 0x54534D4F, 2, 512  # VERSION: the newest record OMOS reads; 1 is written while the network's settings are the defaults
+OFFSET_WRITER, OFFSET_NETWORK, OFFSET_ADDRESSES, OFFSET_TIME_SERVER, HOST_LENGTH, RESERVED_FROM_2 = 20, 368, 372, 392, 63, 456
+FLAG_WEB_SERVER, FLAG_FIXED_ADDRESS = 0x01, 0x02
 # The Xenium's settings slots (settings addendum v0.2): A the 8 KiB sectors 0x1F8000 and 0x1FA000, B the 16 KiB sector
 # 0x1FC000; each holds a 16 KiB envelope around the record.
 SLOT_A, SLOT_B, SLOT_SIZE = 0x1F8000, 0x1FC000, 0x4000
@@ -50,8 +52,9 @@ def layout_valid(layout):
     return layout == LAYOUT_ONE_MB or (layout & ~(LAYOUT_LOWER_512 | LAYOUT_UPPER_512)) == 0
 
 
-def encode(sequence=1, layout=0, default_slot=0, timeout=5, names=None, hashes=None):
-    """The 512-byte record. names / hashes: {slot: str} / {slot: 32-byte SHA-256 (its first 16 bytes are kept)}."""
+def encode(sequence=1, layout=0, default_slot=0, timeout=5, names=None, hashes=None, network=None, writer=""):
+    """The 512-byte record. names / hashes: {slot: str} / {slot: 32-byte SHA-256 (its first 16 bytes are kept)}. network makes it a version 2
+    record: {"web": bool, "addresses": [address, mask, gateway, DNS 1, DNS 2] as text or None, "time_server": str}, writer its OMOS."""
     if not layout_valid(layout):
         raise ValueError(f"layout {layout:#x} not valid")
     if default_slot and default_slot not in banks(layout):
@@ -59,7 +62,7 @@ def encode(sequence=1, layout=0, default_slot=0, timeout=5, names=None, hashes=N
     if not 0 <= timeout <= 60:
         raise ValueError("timeout 0-60 s")
     r = bytearray(RECORD_SIZE)
-    struct.pack_into("<IHHI", r, 0, MAGIC, VERSION, RECORD_SIZE, sequence & 0xFFFFFFFF)
+    struct.pack_into("<IHHI", r, 0, MAGIC, 2 if network else 1, RECORD_SIZE, sequence & 0xFFFFFFFF)
     struct.pack_into("<BBH", r, 16, layout, default_slot, timeout)
     for slot, name in (names or {}).items():
         raw = "".join(c if 0x20 <= ord(c) <= 0x7E else "?" for c in name)[:31].encode("ascii")
@@ -68,6 +71,14 @@ def encode(sequence=1, layout=0, default_slot=0, timeout=5, names=None, hashes=N
     for slot, digest in (hashes or {}).items():
         at = OFFSET_HASHES + (slot - 3) * HASH_BYTES
         r[at:at + HASH_BYTES] = digest[:HASH_BYTES]
+    if network:
+        addresses = network.get("addresses")
+        r[OFFSET_WRITER:OFFSET_WRITER + len(writer)] = writer.encode("ascii")
+        r[OFFSET_NETWORK] = (FLAG_WEB_SERVER if network.get("web") else 0) | (FLAG_FIXED_ADDRESS if addresses else 0)
+        for i, text in enumerate(addresses or []):
+            r[OFFSET_ADDRESSES + 4 * i:OFFSET_ADDRESSES + 4 * i + 4] = bytes(int(part) for part in text.split("."))
+        name = network.get("time_server", "").encode("ascii")
+        r[OFFSET_TIME_SERVER:OFFSET_TIME_SERVER + len(name)] = name
     struct.pack_into("<I", r, 12, zlib.crc32(bytes(r[16:])))
     return bytes(r)
 
@@ -75,7 +86,7 @@ def encode(sequence=1, layout=0, default_slot=0, timeout=5, names=None, hashes=N
 def decode(record):
     """A dict of the fields, or None when the record is not good (as the manager's Decode)."""
     magic, version, size, sequence, crc = struct.unpack_from("<IHHII", record, 0)
-    if magic != MAGIC or version != VERSION or size != RECORD_SIZE or crc != zlib.crc32(bytes(record[16:RECORD_SIZE])):
+    if magic != MAGIC or not 1 <= version <= VERSION or size != RECORD_SIZE or crc != zlib.crc32(bytes(record[16:RECORD_SIZE])):
         return None
     layout, default_slot, timeout = struct.unpack_from("<BBH", record, 16)
     if not layout_valid(layout) or timeout > 60 or (default_slot and default_slot not in banks(layout)):
@@ -89,9 +100,17 @@ def decode(record):
         h = record[OFFSET_HASHES + (slot - 3) * HASH_BYTES:][:HASH_BYTES]
         if any(h):
             hashes[slot] = bytes(h)
-    if any(record[OFFSET_HASHES + 7 * HASH_BYTES:RECORD_SIZE]):
+    if any(record[RESERVED_FROM_2 if version == 2 else OFFSET_NETWORK:RECORD_SIZE]):
         return None
-    return {"sequence": sequence, "layout": layout, "default": default_slot, "timeout": timeout, "names": names, "hashes": hashes}
+    network = None
+    if version == 2:
+        flags, name = record[OFFSET_NETWORK], bytes(record[OFFSET_TIME_SERVER:RESERVED_FROM_2])
+        if flags & ~(FLAG_WEB_SERVER | FLAG_FIXED_ADDRESS) or any(record[OFFSET_NETWORK + 1:OFFSET_ADDRESSES]) or name[-1]:
+            return None
+        addresses = [".".join(map(str, record[at:at + 4])) for at in range(OFFSET_ADDRESSES, OFFSET_TIME_SERVER, 4)]
+        network = {"web": bool(flags & FLAG_WEB_SERVER), "addresses": addresses if flags & FLAG_FIXED_ADDRESS else None,
+                   "time_server": name.split(b"\0", 1)[0].decode("ascii", "replace")}
+    return {"network": network, "sequence": sequence, "layout": layout, "default": default_slot, "timeout": timeout, "names": names, "hashes": hashes}
 
 
 def encode_envelope(record, generation, other_slot_omos=True, commit=True, eeprom=None):

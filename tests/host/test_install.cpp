@@ -278,10 +278,10 @@ void CheckInstall(const char *name)
     // Xenium's slots, as another firmware's data would: the owner's yes is given.)
     settings::Settings fresh;
     CHECK(settings::Save(d, fresh, nullptr, true) == Result::OK);
-    CHECK(install::StoredSettingsFormat(d) == settings::VERSION);
+    CHECK(install::StoredSettingsFormat(d) == 1);
     before = sim.flash;
     CHECK(install::ResetSettings(d, keep, true) == Result::OK);
-    CHECK(install::StoredSettingsFormat(d) == settings::VERSION);  // a defaults copy, with the banks marked
+    CHECK(install::StoredSettingsFormat(d) == 1);  // a defaults copy, with the banks marked
     for (size_t a = 0; a < N; a++) {
         bool inSettings = false;
         for (uint32_t sector : d.SettingsSlots())

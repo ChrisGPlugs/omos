@@ -22,7 +22,7 @@ Cases (each profile; the Xenium-only ones on the three Xenium profiles):
   no_manifest an image and .sha256 without the manifest: refused, nothing written
   no_sha256   an image and manifest without the .sha256: refused, nothing written
   downgrade   the new build on the chip, 0.0.6 offered: the tool warns, the default answer cancels, nothing written
-  settings    OMOS 0.0.8 whose settings say format 2: the tool warns, the default keeps the settings, the update writes and the settings keep
+  settings    OMOS 0.0.8 whose settings say format 3: the tool warns, the default keeps the settings, the update writes and the settings keep
               every byte
   foreign     (Xenium) as fresh, with another firmware's data in both settings slots: the tool says so and asks; yes replaces it: slot A
               gets OMOS's defaults, then slot B is erased; nothing else outside OMOS's regions changes
@@ -149,8 +149,8 @@ def start_image(m, other, chip, case):
         start = with_user_bank(older, chip)  # 0.0.8's manager auto-boots slot 3, whose stock OXOS runs the tool
     elif case == "settings":
         # Settings of another format stop the manager auto-booting the bank that runs the tool, so a stock OXOS in the boot bank runs it;
-        # 0.0.8's manager stays in its space (the version on the chip) and the format 2 record in the settings.
-        flash = bytearray(with_user_bank(older, chip, settings_version=2))
+        # 0.0.8's manager stays in its space (the version on the chip) and the format 3 record in the settings.
+        flash = bytearray(with_user_bank(older, chip, settings_version=3))
         stock_boot_bank(flash, chip)
         start = bytes(flash)
     elif case == "under_omos":
@@ -266,7 +266,7 @@ def regions_report(chip, before, after, expected_owned):
 DONE = {"foreign_cancel": "asked, cancelled by default, nothing written",
         "fresh": "installed over a foreign boot bank; only OMOS's regions changed; OMOS booted",
         "update": f"{OLDER_VERSION} -> {H.NEW_VERSION}; user banks, settings and recovery kept every byte; the new manager booted",
-        "settings": "warned of format 2, kept the settings by default, updated; settings kept every byte",
+        "settings": "warned of format 3, kept the settings by default, updated; settings kept every byte",
         "same": "nothing written", "damaged": "refused, nothing written", "wrong_chip": "refused, nothing written",
         "no_manifest": "refused, nothing written", "no_sha256": "refused, nothing written", "downgrade": "warned, cancelled by default",
         "stick": "installed from a PC-formatted exFAT stick, which keeps every byte; OMOS booted",

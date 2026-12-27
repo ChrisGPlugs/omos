@@ -17,13 +17,13 @@
 namespace omos::settings {
 
 constexpr uint32_t MAGIC = 0x54534D4F;  // "OMST"
-constexpr uint16_t VERSION = 1;
+constexpr uint16_t VERSION = 2;         // the newest record read; written only when it is needed, else 1 (Encode)
 constexpr uint16_t RECORD_SIZE = 512;
 constexpr int NAME_LENGTH = 31;         // characters, without the terminating zero
 constexpr int RECORDED_HASH_BYTES = 16; // the first half of a bank's SHA-256, recorded when OMOS (or the packer) wrote it
 constexpr uint16_t MAX_TIMEOUT = 60;    // seconds
 constexpr uint16_t DEFAULT_TIMEOUT = 5;
-constexpr int WRITER_LENGTH = 12;       // a later format's field naming the OMOS that wrote it ("0.3.0"); 0 in version 1
+constexpr int WRITER_LENGTH = 12;       // the field naming the OMOS that wrote a record ("0.3.0"); 0 in version 1
 
 // The Xenium's envelope (docs/settings_format.md): offsets inside a 16 KiB slot, little-endian.
 constexpr uint32_t ENVELOPE_MAGIC = 0x45534D4F;  // "OMSE"
@@ -43,6 +43,19 @@ constexpr uint16_t FLAG_OTHER_SLOT_OMOS = 0x0002;
 // a usable EEPROM is the caller's check (src/eeprom's Validate), done before StoreBackup and for the "usable" label.
 using Backup = std::array<uint8_t, ENVELOPE_EEPROM_SIZE>;
 
+// The network's settings (record version 2). A console whose owner changed none of them keeps a version 1 record, which 0.1.x reads.
+constexpr int HOST_LENGTH = 63;  // characters of the time server's name, without the terminating zero
+struct Network {
+    bool webServer = false;
+    bool fixedAddress = false;                     // the five below are used instead of the hard disk's settings or DHCP
+    std::array<uint8_t, 4> address{}, mask{}, gateway{}, dns1{}, dns2{};
+    std::array<char, HOST_LENGTH + 1> timeServer{};  // "": the default
+    bool operator==(const Network &) const = default;
+};
+// Whether address and mask can be a console's (an address of its own, a mask of leading ones), and text can be a host's name or address.
+[[nodiscard]] bool IsAddressUsable(const std::array<uint8_t, 4> &address, const std::array<uint8_t, 4> &mask);
+[[nodiscard]] bool IsHostName(const char *text);
+
 struct Settings {
     uint32_t sequence = 0;                 // the copy's number: the newer of two good copies has the higher one
     uint8_t layout = 0;                    // the chip's layout (the Xenium's xenium::Layout bits; 0 on the Aladdin)
@@ -50,6 +63,7 @@ struct Settings {
     uint16_t timeoutSeconds = DEFAULT_TIMEOUT;  // how long a button can stop the automatic boot
     std::array<std::array<char, NAME_LENGTH + 1>, 7> names{};  // slots 3-9, zero-terminated ASCII
     std::array<std::array<uint8_t, RECORDED_HASH_BYTES>, 7> hashes{};  // slots 3-9: SHA-256 (first 16 bytes) as written; all zero: none
+    Network network;
 };
 
 // The recorded hash of slot (3-9): false when none is recorded.
@@ -84,7 +98,10 @@ void SetName(Settings *settings, uint8_t slot, const char *name);
 // The owner names a bank: SetName, and a found bank becomes an ordinary one (not with an empty name).
 void Rename(Settings *settings, uint8_t slot, const char *name);
 
-// The record's bytes (RECORD_SIZE), and back; Decode checks the magic, version, size, CRC and every field's range (the
+// The OMOS version a version 2 record names as its writer; a title sets it at its start.
+inline const char *writer = "";
+
+// The record's bytes (RECORD_SIZE; version 1 while the network's settings are the defaults), and back; Decode checks the magic, version, size, CRC and every field's range (the
 // layout and the default bank against chip's banks).
 void Encode(const Settings &settings, uint8_t *record);
 [[nodiscard]] bool Decode(const uint8_t *record, const chip::Chip &chip, Settings *settings);

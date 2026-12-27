@@ -55,6 +55,10 @@ int DecodeFile(const char *path)
         if (settings::RecordedHash(s, slot, &h))
             std::printf(" hash%u=%02x%02x", slot, h[0], h[15]);
     }
+    const settings::Network &net = s.network;
+    if (net != settings::Network{})
+        std::printf(" web=%d fixed=%d address=%u.%u.%u.%u dns2=%u.%u.%u.%u time=%s", net.webServer, net.fixedAddress, net.address[0], net.address[1], net.address[2],
+                    net.address[3], net.dns2[0], net.dns2[1], net.dns2[2], net.dns2[3], net.timeServer.data());
     std::printf("\n");
     return 0;
 }

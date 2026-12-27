@@ -90,23 +90,34 @@ envelope and no backup.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | magic `OMST` (0x54534D4F) |
-| 4 | 2 | format version: 1 |
+| 4 | 2 | format version: 1, or 2 when a network setting is not its default (below) |
 | 6 | 2 | record size: 512 |
 | 8 | 4 | sequence number: each write is the newest good copy's + 1 (compared modulo 2^32) |
 | 12 | 4 | CRC-32 (IEEE 802.3, as zlib's `crc32`) of bytes 16-511 |
 | 16 | 1 | bank layout: 0 four 256 KiB banks (slots 3-6); bit 0 slot 7 replaces 3 and 4; bit 1 slot 8 replaces 5 and 6; 4 slot 9 (1 MiB) alone |
 | 17 | 1 | default bank: a slot (3-9) the layout shows, booted automatically; 0 none |
 | 18 | 2 | auto-boot timeout, seconds (0-60): how long a button press can stop it |
-| 20 | 12 | reserved, 0 |
+| 20 | 12 | version 1: reserved, 0. Version 2: the OMOS that wrote it, as text ("0.2.0"), zero-filled |
 | 32 | 7 x 32 | the names of slots 3-9: printable ASCII, zero-terminated (31 characters at most) |
 | 256 | 7 x 16 | slots 3-9: the first 16 bytes of the bank's SHA-256 when OMOS or the packer last wrote it; all zero means none; the texts `OMOS-UNFINISHED!`, `OMOS-NO-RECORD!!` and `OMOS-FOUND-BANK!` are marks (below) |
-| 368 | 144 | reserved, 0 |
+| 368 | 144 | version 1: reserved, 0. Version 2: the network's settings, below |
 
 A copy is **good** when its magic, version, size and CRC match, every field is in range (a valid layout, a default
 bank the layout shows or 0, a timeout of at most 60, names terminated and printable), and the reserved bytes are 0. A
 record with reserved bytes set belongs to a later version and is not read as this one.
 
 On the Aladdin the rest of each sector stays erased (0xFF); on the Xenium the record is the envelope's payload.
+
+**Version 2: the network's settings** (decision 75, since 0.2). OMOS writes it only when one of these is not its default, so that a console
+whose owner changed none of them can go back to 0.1.x. 0.1.1 and 0.1.2 take a version 2 record for a newer OMOS's (below).
+
+| Offset | Size | Field |
+|---|---|---|
+| 368 | 1 | bit 0: the web server is on; bit 1: the fixed address below is used; other bits 0 |
+| 369 | 3 | reserved, 0 |
+| 372 | 5 x 4 | the console's address, mask, gateway and two DNS servers, in the order they are written (192.168.1.50 is C0 A8 01 32); 0.0.0.0: none |
+| 392 | 64 | the time server's name, zero-terminated; empty: `time.cloudflare.com` |
+| 456 | 56 | reserved, 0 |
 
 **The unfinished mark** (decision 62, since 0.1.1): the 16 ASCII bytes `OMOS-UNFINISHED!` in a slot's hash field say that the bank was
 being written or erased and that this did not finish. OMOS saves it, with the bank's name cleared and auto-boot off when it

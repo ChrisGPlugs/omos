@@ -22,6 +22,7 @@
 
 #include "settings.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -30,6 +31,9 @@ namespace omos::settings {
 namespace {
 
 constexpr uint32_t OFFSET_WRITER = 20, OFFSET_NAMES = 32, NAME_FIELD = 32, OFFSET_HASHES = 256, RESERVED_FROM = OFFSET_HASHES + 7 * RECORDED_HASH_BYTES;
+// Version 2: flags at 368, five addresses from 372, the time server's name at 392; then zeros again.
+constexpr uint32_t OFFSET_NETWORK = RESERVED_FROM, OFFSET_ADDRESSES = 372, OFFSET_TIME_SERVER = 392, RESERVED_FROM_2 = OFFSET_TIME_SERVER + HOST_LENGTH + 1;
+constexpr uint8_t FLAG_WEB_SERVER = 0x01, FLAG_FIXED_ADDRESS = 0x02;
 
 void Put16(uint8_t *p, uint16_t v)
 {
@@ -178,11 +182,70 @@ void MarkUnfinished(Settings *settings, uint8_t slot)
     SetMark(settings, slot, UNFINISHED_MARK);
 }
 
+bool IsAddressUsable(const std::array<uint8_t, 4> &address, const std::array<uint8_t, 4> &mask)
+{
+    auto number = [](const std::array<uint8_t, 4> &a) {
+        return static_cast<uint32_t>(a[0]) << 24 | static_cast<uint32_t>(a[1]) << 16 | static_cast<uint32_t>(a[2]) << 8 | a[3];
+    };
+    uint32_t host = ~number(mask), own = number(address) & host;
+    return (host & (host + 1)) == 0 && host >= 3 && host != 0xFFFFFFFF && own != 0 && own != host && address[0] != 0 && address[0] != 127 && address[0] < 224;
+}
+
+bool IsHostName(const char *text)
+{
+    size_t length = std::strlen(text);
+    if (length == 0 || length > HOST_LENGTH || text[0] == '.' || text[0] == '-')
+        return false;
+    for (size_t i = 0; i < length; i++) {
+        char c = text[i];
+        bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
+        if (!letter && (c != '.' || text[i + 1] == '.'))
+            return false;
+    }
+    return true;
+}
+
+namespace {
+
+void EncodeNetwork(const Network &network, uint8_t *record)
+{
+    Put16(record + 4, 2);
+    std::memcpy(record + OFFSET_WRITER, writer, std::min(std::strlen(writer), static_cast<size_t>(WRITER_LENGTH)));
+    record[OFFSET_NETWORK] = static_cast<uint8_t>((network.webServer ? FLAG_WEB_SERVER : 0) | (network.fixedAddress ? FLAG_FIXED_ADDRESS : 0));
+    uint8_t *at = record + OFFSET_ADDRESSES;
+    for (const auto *address : {&network.address, &network.mask, &network.gateway, &network.dns1, &network.dns2}) {
+        std::memcpy(at, address->data(), 4);
+        at += 4;
+    }
+    std::memcpy(record + OFFSET_TIME_SERVER, network.timeServer.data(), HOST_LENGTH);
+}
+
+// False when a field is out of range.
+bool DecodeNetwork(const uint8_t *record, Network *network)
+{
+    uint8_t flags = record[OFFSET_NETWORK];
+    if ((flags & ~(FLAG_WEB_SERVER | FLAG_FIXED_ADDRESS)) != 0 || record[OFFSET_NETWORK + 1] != 0 || record[OFFSET_NETWORK + 2] != 0 ||
+        record[OFFSET_NETWORK + 3] != 0 || record[RESERVED_FROM_2 - 1] != 0)
+        return false;
+    network->webServer = (flags & FLAG_WEB_SERVER) != 0;
+    network->fixedAddress = (flags & FLAG_FIXED_ADDRESS) != 0;
+    const uint8_t *at = record + OFFSET_ADDRESSES;
+    for (auto *address : {&network->address, &network->mask, &network->gateway, &network->dns1, &network->dns2}) {
+        std::memcpy(address->data(), at, 4);
+        at += 4;
+    }
+    std::memcpy(network->timeServer.data(), record + OFFSET_TIME_SERVER, network->timeServer.size());
+    return (!network->fixedAddress || IsAddressUsable(network->address, network->mask)) &&
+           (network->timeServer[0] == 0 || IsHostName(network->timeServer.data()));
+}
+
+}  // namespace
+
 void Encode(const Settings &settings, uint8_t *record)
 {
     std::memset(record, 0, RECORD_SIZE);
     Put32(record + 0, MAGIC);
-    Put16(record + 4, VERSION);
+    Put16(record + 4, 1);
     Put16(record + 6, RECORD_SIZE);
     Put32(record + 8, settings.sequence);
     record[16] = settings.layout;
@@ -193,12 +256,15 @@ void Encode(const Settings &settings, uint8_t *record)
             record[OFFSET_NAMES + s * NAME_FIELD + static_cast<size_t>(i)] = static_cast<uint8_t>(settings.names[s][static_cast<size_t>(i)]);
         std::memcpy(record + OFFSET_HASHES + s * RECORDED_HASH_BYTES, settings.hashes[s].data(), RECORDED_HASH_BYTES);
     }
+    if (settings.network != Network{})
+        EncodeNetwork(settings.network, record);
     Put32(record + 12, Crc32(record + 16, RECORD_SIZE - 16));
 }
 
 bool Decode(const uint8_t *record, const chip::Chip &chip, Settings *settings)
 {
-    if (Get32(record) != MAGIC || Get16(record + 4) != VERSION || Get16(record + 6) != RECORD_SIZE)
+    uint16_t version = Get16(record + 4);
+    if (Get32(record) != MAGIC || version < 1 || version > VERSION || Get16(record + 6) != RECORD_SIZE)
         return false;
     if (Get32(record + 12) != Crc32(record + 16, RECORD_SIZE - 16))
         return false;
@@ -220,7 +286,9 @@ bool Decode(const uint8_t *record, const chip::Chip &chip, Settings *settings)
         }
         std::memcpy(s.hashes[n].data(), record + OFFSET_HASHES + n * RECORDED_HASH_BYTES, RECORDED_HASH_BYTES);
     }
-    for (uint32_t i = RESERVED_FROM; i < RECORD_SIZE; i++) {
+    if (version == 2 && !DecodeNetwork(record, &s.network))
+        return false;
+    for (uint32_t i = version == 2 ? RESERVED_FROM_2 : RESERVED_FROM; i < RECORD_SIZE; i++) {
         if (record[i] != 0)  // a later version's fields: not this version's record
             return false;
     }

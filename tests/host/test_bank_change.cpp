@@ -163,7 +163,7 @@ void CutEverywhere(bool erase)
     CHECK(oldSeen > 0 && unfinished > 0 && halfWritten > 0 && newSeen > 0);
 }
 
-// A copy a newer OMOS wrote, whole: version 2 of the envelope, or of the record.
+// A copy a newer OMOS wrote, whole: version 2 of the envelope, or version 3 of the record.
 template <typename Sim, typename Driver>
 void PlaceNewer(Sim &sim, int which, bool newEnvelope, bool damaged = false, uint8_t layout = 0, uint8_t unfinished = 0, uint8_t backupSeed = 0, uint32_t generation = 50)
 {
@@ -191,7 +191,7 @@ void PlaceNewer(Sim &sim, int which, bool newEnvelope, bool damaged = false, uin
         slot[4] = 2;
         slot[0x18] = 0x77;  // a field this version does not have
     } else {
-        record[4] = 2;
+        record[4] = 3;
         std::copy_n("0.3.0", 5, record + 20);  // the OMOS that wrote it
         put32(record + 12, settings::Crc32(record + 16, settings::RECORD_SIZE - 16));
         if (d.SettingsEnvelope())
@@ -215,7 +215,7 @@ void NewerSettingsAreKept(bool newEnvelope)
         Driver d(sim);
         test::AllowSettings(d);
         settings::Loaded l{};
-        CHECK(settings::Load(d, &l) == Result::OK && (which == 0 ? l.newerA : l.newerB) == 2 && (which == 0 ? l.newerB : l.newerA) == 0);
+        CHECK(settings::Load(d, &l) == Result::OK && (which == 0 ? l.newerA : l.newerB) == (newEnvelope ? 2 : 3) && (which == 0 ? l.newerB : l.newerA) == 0);
         CHECK(l.settings.defaultSlot == SLOT);  // the older copy is still read,
         CHECK(settings::Usable(l).defaultSlot == 0 && *settings::NameOf(settings::Usable(l), SLOT) == 0);  // but not used: it may be out of date
         CHECK(std::string(l.newerWriter.data()) == (newEnvelope ? "" : "0.3.0"));
@@ -230,7 +230,7 @@ void NewerSettingsAreKept(bool newEnvelope)
         }
         CHECK(install::ResetSettings(d, [](const std::string &) {}) == Result::NEWER_SETTINGS);
         CHECK(sim.flash == before);
-        CHECK(install::StoredSettingsFormat(d) == 2);
+        CHECK(install::StoredSettingsFormat(d) == (newEnvelope ? 2 : 3));
         // The owner's yes to a reset.
         CHECK(install::ResetSettings(d, [](const std::string &) {}, false, true) == Result::OK);
         CHECK(settings::Load(d, &l) == Result::OK && l.newerA == 0 && l.newerB == 0 && l.settings.defaultSlot == 0);
@@ -297,7 +297,7 @@ TEST(NewerSettingsGiveTheirLayoutAndMarks)
         PlaceNewer<test::SimXenium, xenium::Driver>(sim, 1, newEnvelope, false, 2, 8);
         xenium::Driver d(sim);
         settings::Loaded l{};
-        CHECK(settings::Load(d, &l) == Result::OK && l.newerB == 2 && l.newerLayoutKnown);
+        CHECK(settings::Load(d, &l) == Result::OK && l.newerB == (newEnvelope ? 2 : 3) && l.newerLayoutKnown);
         settings::Settings s = settings::Usable(l);
         CHECK(s.layout == 2 && settings::IsUnfinished(s, 8) && !settings::IsUnfinished(s, 3));
     }
@@ -380,7 +380,7 @@ TEST(TheNewestNewerCopyCounts)
         xenium::Driver d(sim);
         test::AllowSettings(d);
         settings::Loaded l{};
-        CHECK(settings::Load(d, &l) == Result::OK && l.newerA == 2 && l.newerB == 2 && l.newestIsA == (newest == 0));
+        CHECK(settings::Load(d, &l) == Result::OK && l.newerA == 3 && l.newerB == 3 && l.newestIsA == (newest == 0));
         CHECK(l.newerLayout == 2 && l.newerBackup == NewerBackup::READABLE && l.newerBackupImage[0] == 0x33);
         CHECK(install::ResetSettings(d, [](const std::string &) {}, false, true) == Result::OK);
         CHECK(settings::Load(d, &l) == Result::OK && !l.Newer() && l.backup && l.backupImage[0] == 0x33 && !l.backupResidual);
