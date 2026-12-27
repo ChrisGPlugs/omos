@@ -66,6 +66,7 @@ CHIPS = {
                           7: (0x000000, 0x80000), 8: (0x080000, 0x80000), 9: (0x000000, 0x100000)}),
     "aladdin1mb": dict(flash=0x100000, boot=0x0C0000, title=0x000000, title_size=0x7E000, slots={3: (0x080000, 0x40000)}),
 }
+MIN_TITLE_FREE = 0x8000  # the manager bank's (decision 75)
 MIN_BOOT_FREE = 0x4000  # the boot bank's free space below which the build fails (room for the kernel to grow)
 MIN_SERIAL_BOOT_FREE = 0x2000  # the same for a serial boot bank: only the test suites run those
 VERSION_RECORD = 0x6020  # OXOS's version record in the boot bank: 'OXKV', then the version text ("0.6.10", "DEV+s" for a serial build)
@@ -182,7 +183,7 @@ def main():
     ap.add_argument("--no-title", action="store_true", help="leave the title bank erased")
     ap.add_argument("--out", help="the flash image (2 MiB for the Xenium, 1 MiB for the Aladdin); its SHA-256 goes in OUT.sha256")
     ap.add_argument("--omos-version", default=None, help="the version the manager's header records (default: the VERSION file)")
-    ap.add_argument("--allow-small-free", action="store_true", help="tests only: accept a boot bank with less free space than the floor")
+    ap.add_argument("--allow-small-free", action="store_true", help="tests only: accept a boot or manager bank with less free space than the floor")
     ap.add_argument("--info", metavar="IMAGE", help="check a packed image and print its layout")
     ap.add_argument("--bank", action="append", default=[], metavar="SLOT=FILE", help="a BIOS image into user slot 3-9")
     ap.add_argument("--settings", action="store_true", help="write OMOS's settings record")
@@ -227,6 +228,9 @@ def main():
     note = f"{a.chip}; boot bank {free if free is not None else '?'} bytes free; title bank erased"
     if a.title:
         blob, unpacked = make_blob(open(a.title, "rb").read(), chip["title_size"], version)
+        title_free = chip["title_size"] - len(blob)
+        if title_free < MIN_TITLE_FREE and not a.allow_small_free:
+            sys.exit(f"{a.title}: only {title_free:#x} bytes free in the {a.chip}'s manager bank; at least {MIN_TITLE_FREE:#x} must stay free")
         flash[chip["title"]:chip["title"] + len(blob)] = blob
         note = (f"{a.chip}; boot bank {free if free is not None else '?'} bytes free; title {unpacked:#x} -> {len(blob) - HEADER_SIZE:#x} packed + "
                 f"{HEADER_SIZE} header (manager {len(blob)} bytes), {chip['title_size'] - len(blob):#x} of the title bank free")

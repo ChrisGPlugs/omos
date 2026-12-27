@@ -71,7 +71,7 @@ flash reads), and `aladdin1mb` is the modchip-aladdin device. `harness.profile_e
 | test_boot | the boot cases on the boards they apply to (256 KiB banks on the three Xenium profiles, the user bank on the Aladdin; TSOP, restart and auto-boot on all four); error screens on xemu and aladdin1mb; the disk cases on xemu; 3 cold boots on xemu and openxenium-legacy | every case on every profile it applies to; 10 cold boots on each Xenium profile. boot_512, boot_1m and disk_control stay on xemu: test_bank_sizes boots such banks on all three |
 | test_manager | xemu and aladdin1mb (the Aladdin-only cases on the Aladdin); erase_refused on genuine-ice | list, erase and guard on all four; copy_verify on each Xenium profile |
 | test_settings | genuine-ice (settings, save_refused, foreign, foreign_change, newer_keep, newer_reset, newer_backup, upgrade_010), openxenium-legacy (rename_default, bad_settings, newer_damaged), aladdin1mb (settings_reset, bad_settings, newer_keep, newer_reset, upgrade_010) | the Xenium manager cases and newer_backup on each Xenium profile, bad_settings, newer_keep, newer_reset and upgrade_010 on all four |
-| test_media | xemu (write_hdd, write_mu), aladdin1mb (all five) | write_hdd and write_mu on all four; the memory-unit layout cases on xemu and aladdin1mb |
+| test_media | xemu (write_hdd, write_mu, stick_fat32, stick_exfat, stick_pulled), aladdin1mb (all but stick_pulled) | write_hdd, write_mu, stick_fat32 and stick_exfat on all four; the memory-unit layout cases and the other stick cases on xemu and aladdin1mb |
 | test_bank_sizes | add_free and add_remove on the three Xenium profiles; add_move, split and reuse_unrecorded on genuine-ice; the others on xemu | every case on the three Xenium profiles |
 | test_power_cut | genuine-ice, 4 cut points a scenario | genuine-ice every point (23 a scenario); openxenium-legacy 4 a scenario |
 | test_bank_power_cut | write_auto on all four, 2 cut points; move (6 cuts, one a step), layout_join and layout_split (4 cuts each) on genuine-ice | write_auto on all four, 4 cut points; move (12 cuts), layout_join and layout_split on the three Xenium profiles |
@@ -194,6 +194,8 @@ bug gets a regression test in the lowest tier that can reproduce it, marked PROT
 | FATX names over 42 characters | 0.0.13 (withdrawn) | host `check_fatx_names.py` | fast |
 | 4 KiB-cluster units counted wrongly | 0.0.6 | `test_media` write_mu | standard |
 | Another formatter's layout not found | 0.0.5, 0.0.7 | `test_media` mu_other_layout | standard |
+| A PC-formatted stick is never written to (a rule, no bug) | decision 75 | `test_media` stick_*, `test_flash_tool` stick | standard |
+| A damaged PC-formatted stick: no endless read, none outside the stick, no shorter file (a rule, no bug) | decision 75 | `check_pc_volumes.py` | fast (sampled), standard |
 | Leftover slots | 0.0.8 | `test_media` mu_leftover | standard |
 | Garbled folder names | 0.0.4 | `test_media` mu_damaged | standard |
 | Genuine Xenium settings not saving (top-boot sector map) | 0.0.9, decision 35 | host TakesTheSectorLayoutFromCfiTopBootReversed, XeniumTakesTheKnownMapWhateverTheBootFlag, XeniumAcceptsTheDescriptorsInEitherOrder, XeniumRefusesContradictoryOrMissingGeometry; `test_xenium_driver` (genuine-ice); `test_settings` settings | fast, standard |
@@ -267,6 +269,7 @@ Where each behaviour is tested. Decision 59 lists where each test of the old lay
 | Bank sizes: where an image goes, moves, removals, the question's text | test_bankplan | test_bank_sizes |
 | Power cuts in a move, a join and a split | test_bankplan | test_bank_power_cut move, layout_join, layout_split |
 | Writing a bank from a disk or memory unit | test_memory_units (short reads) | test_media |
+| Writing a bank from a PC-formatted stick | check_pc_volumes.py (every format, damaged sticks) | test_media stick_*, test_flash_tool stick |
 | The flash tool's install, manifest and refusals | test_install, check_manifest_regions.py, check_fatx_names.py | test_flash_tool |
 | EEPROM library and backup | test_eeprom, test_eeprom_service, test_settings_backup | test_eeprom_backup |
 | HDD security library | test_hdd | test_hdd_security |

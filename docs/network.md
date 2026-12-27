@@ -2,18 +2,17 @@
 <!-- SPDX-FileCopyrightText: 2026 OMOS contributors -->
 # Networking, and restart and power off (0.2 design)
 
-**Status: proposed 2026-12-26, nothing built. Changed the same day by the owner: the server starts with OMOS when it is turned on in the
-settings, and a browser may write banks without a press on the console. The open questions are in section 11.** PC-formatted USB sticks have their own design:
+**Status: approved by the owner 2026-12-26 with the changes built into this text (decision 75). Being built.** PC-formatted USB sticks have their own design:
 [`usb_sticks.md`](usb_sticks.md).
 
 The aim: manage the banks from a browser as on the console, and set the console's clock.
 
 **The design in short**
 
-- The web server is **off until the owner turns it on in SETTINGS**. From then on it starts with OMOS, and runs while OMOS is on the screen.
-- A browser can look, and can write, replace, erase and rename banks and set auto-boot, **without a press on the console**.
+- **The network is always on:** OMOS starts it at each start, in the background, and sets the clock.
+- **The web server is what can be turned on or off,** in SETTINGS. It is off until the owner turns it on; from then on it starts with OMOS.
+- A browser can look, and can write, replace, erase and rename banks and set auto-boot, without a press on the console and **without a code**.
 - It shows the same plan and asks the same questions as the console, with NO selected first.
-- Every request that changes something carries an access code shown on the console. Without it nothing changes.
 - The boot bank, the manager and the settings areas cannot be written over the network, and no request names a flash address.
 - A connection that drops during an upload writes nothing. A power cut during the write is the same case as today's bank write.
 - Without a hard disk, a cable or an answer from the network, the manager works as now and never waits.
@@ -37,18 +36,18 @@ a time client; and FAT16, FAT32 and exFAT readers. Packed manager, in bytes:
   or 60-70 KB with `-Oz`.
 - **`-Oz`** compiles OMOS's own code for size; XODK's libraries are prebuilt and stay as they are. In xemu, reading and hashing the banks at
   the start took the same time with both (0.18-0.24 s, three runs each). Not measured on a console.
-- **Proposed:** use `-Oz`, keep one manager for both chips, and have the build stop when less than 32 KB is free.
+- **Approved:** `-Oz`, one manager for both chips, and a build that stops when less than 32 KiB is free.
 - **In reserve**, if it is ever needed: XODK without IPv6 (an upstream option), LZMA packing (about 58 KB on an earlier build, needs a boot
   kernel change), or a separate network title on the hard disk (does not help a console without one).
 
 ## 2. Starting and stopping
 
-- **SETTINGS gets NETWORK: OFF or ON**, OFF by default. Turning it on starts the server at once and at every later start of OMOS. A
-  **NETWORK** tab shows the state, the address and the access code.
-- The start runs on its own thread, after the list is on the screen: cable, address, clock, server. OMOS never waits for it. A cable plugged in
-  later is noticed.
-- **Auto-boot goes on as now.** With an auto-boot bank set, OMOS leaves after the countdown (5 s by default) and the server with it, often before
-  the console has an address. A browser with the code can stop the countdown when it gets there in time; otherwise a button on the console, a
+- **The network starts with OMOS, always,** on its own thread and after the list is on the screen: cable, address, clock, and the web server when
+  it is on. OMOS never waits for it. A cable plugged in later is noticed.
+- **SETTINGS gets WEB SERVER: OFF or ON**, OFF by default. A change works at once. While it is off nothing listens. A **NETWORK** tab shows the
+  cable, the address, the clock and the page's address.
+- **Auto-boot goes on as now.** With an auto-boot bank set, OMOS leaves after the countdown (5 s by default) and the network with it. The clock is set when
+  the answer comes in time. A browser can stop the countdown when it gets there in time; otherwise a button on the console, a
   longer countdown (up to 60 s) or no auto-boot bank keeps OMOS on. The page can only be reached while OMOS runs, not from a game or dashboard.
 - Before a bank is booted or the console restarts, the server closes its connections, stops the network card and gives the DHCP address back.
 - Limits: 4 connections, 8 KiB of request headers, one upload at a time, 10 s without data ends a request.
@@ -79,17 +78,17 @@ OMOS does not need it.
 New fields need a newer settings format: today's OMOS refuses a record whose reserved bytes are not zero, and 0.1.1 and later then treat it as
 "a newer OMOS's settings" (decision 63). Proposed, so that this is rarely met:
 
-- **Record version 2** uses the reserved bytes 368-511: flags, the access code, address, mask, gateway, two DNS servers, and a time server name of up
+- **Record version 2** uses the reserved bytes 368-511: flags (web server on), address, mask, gateway, two DNS servers, and a time server name of up
   to 63 characters. The record stays 512 bytes, so it fits both chips. The envelope stays at version 1, so an EEPROM backup survives a reset by an
   older OMOS.
-- **Version 2 is written only when one of these is not its default, so also when the network is turned on.** Otherwise OMOS keeps writing version 1, and going back to 0.1.x works as
+- **Version 2 is written only when one of these is not its default, so also when the web server is turned on.** Otherwise OMOS keeps writing version 1, and going back to 0.1.x works as
   now. The manager says so when the first such setting is saved.
 - 0.2 reads both versions.
 
 ## 4. The clock
 
 - **Protocol:** one SNTP request (UDP port 123) to the server's name, looked up by DNS. Default `time.cloudflare.com`; changed in SETTINGS.
-- **When:** each time the network starts, and with "SET THE CLOCK NOW". Two tries of 2 s. A failure shows a line and changes nothing.
+- **When:** each time OMOS starts and has an address, and with "SET THE CLOCK NOW". Two tries of 2 s. A failure shows a line and changes nothing.
 - **An answer is used only when** it is a server's reply to our request (its originate time is the one we sent), says it is synchronised, and
   gives a date from 2026 to 2100.
 - **Time zone:** NTP gives UTC and the console's kernel keeps UTC, so OMOS sets that with `NtSetSystemTime`, which also sets the clock chip.
@@ -102,24 +101,22 @@ New fields need a newer settings format: today's OMOS refuses a record whose res
 
 The page and its requests follow the design of OXOS's upload server (its spec 31; method credit, no code taken).
 
-| Request | Code | What it does |
-|---|---|---|
-| `GET /` | no | the page |
-| `GET /api/state` | no | OMOS version, chip, banks (slot, size, name, auto-boot, first 8 digits of the SHA-256), free sizes, what the console is asking or doing, and how far it is |
-| `POST /api/upload` | yes | an image into the console's memory; optional name and SHA-256. Answers with the plan |
-| `POST /api/apply` | yes | carries out the plan the browser was shown |
-| `POST /api/rename`, `/api/autoboot`, `/api/erase` | yes | that change |
-| `POST /api/stay` | yes | stops the auto-boot countdown |
-| `GET /api/bank?slot=N` | yes | downloads a bank, as a backup (question 5) |
+| Request | What it does |
+|---|---|
+| `GET /` | the page |
+| `GET /api/state` | OMOS version, chip, banks (slot, size, name, auto-boot, first 8 digits of the SHA-256), free sizes, what the console is asking or doing, and how far it is |
+| `POST /api/upload` | an image into the console's memory; optional name and SHA-256. Answers with the plan |
+| `POST /api/apply` | carries out the plan the browser was shown |
+| `POST /api/rename`, `/api/autoboot`, `/api/erase` | that change |
+| `POST /api/stay` | stops the auto-boot countdown |
 
-- **Not from a browser:** the boot bank, the manager, an EEPROM write or backup, a settings reset, and the network's own settings.
+- **Not from a browser:** booting a bank, restarting, downloading a bank, the boot bank, the manager, an EEPROM write or backup, a settings reset, and the network's own settings.
 - **Never sent, in any answer or log:** the EEPROM or its backup, serial numbers, MAC addresses, hard disk keys.
-- **The code** is 6 random digits, made when the network is turned on and kept in the settings, so a browser needs it once. The NETWORK tab shows
-  it and can make a new one. It is sent as a request header, and the server checks the address it was called by, so another web site open in the
-  browser cannot use it. After a wrong code the answer waits 1 s; after 5 wrong ones, changes are off until OMOS restarts or a new code is made.
-- **What the code does not protect against:** the page is plain HTTP, so someone who can watch the local network can read the code, and could then
-  erase or replace banks. They cannot reach the boot bank or the manager, so OMOS still starts. The README will say to use it on a home network
-  only and never to forward its port to the internet.
+- **There is no access code** (owner's decision): while the web server is on, anyone on the local network can erase or replace banks. They cannot
+  reach the boot bank or the manager, so OMOS still starts. The README will say so, and never to forward its port to the internet.
+- **Other web sites cannot use it.** A page from elsewhere, open in a browser on the same network, could otherwise send requests to the console.
+  So every request that changes something must carry a header that only OMOS's own page sends, and every request must have been addressed to the
+  console's own address. This asks nothing of the owner.
 - Names and file names are shown as text, never as HTML.
 
 ## 6. An upload, step by step
@@ -157,15 +154,15 @@ the first thing to try in phase C.
 
 | Level | What |
 |---|---|
-| Host | request parsing (split, long, wrong, hostile), the code and its lock-out, JSON and name escaping, NTP answers (short, late, wrong year, not ours), record versions 1 and 2 both ways, the mailbox |
-| xemu, `test_network`, a forwarded port, three Xenium profiles and the Aladdin | off by default; on, and still on after a restart; page and state; upload, plan, apply, compare the flash; NO; no answer; a stale plan; the console busy; rename, auto-boot, erase; the countdown stopped and not stopped; restart and power off |
-| Refusals | wrong code and lock-out, wrong size, wrong SHA-256, 512 KiB on the Aladdin, second upload, headers too long, unknown paths |
+| Host | request parsing (split, long, wrong, hostile), foreign pages' requests, JSON and name escaping, NTP answers (short, late, wrong year, not ours), record versions 1 and 2 both ways, the mailbox |
+| xemu, `test_network`, a forwarded port, three Xenium profiles and the Aladdin | server off by default; on, and still on after a restart; page and state; upload, plan, apply, compare the flash; NO; no answer; a stale plan; the console busy; rename, auto-boot, erase; the countdown stopped and not stopped; restart and power off |
+| Refusals | a foreign page's request, wrong size, wrong SHA-256, 512 KiB on the Aladdin, second upload, headers too long, unknown paths |
 | No help | no disk, a hung disk, no DHCP answer, no cable |
 | Time | against a local test server; the clock read back after a restart |
 
 **PROTECTED cases** (never weakened without the owner's word):
 
-1. With the network off nothing listens. Without the right code no request, however formed, changes the flash: the whole flash is compared.
+1. With the web server off nothing listens. With it on, no foreign page's or malformed request changes the flash: the whole flash is compared.
 2. The boot bank, the manager and the settings areas are unchanged by every network case, but for the settings an accepted change saves.
 3. The network drops at several points of an upload: the flash is unchanged and the server takes the next one. It drops during a write: the write
    finishes and verifies.
@@ -179,7 +176,7 @@ Tiers: the host tests in fast; the first upload, the refusals and cases 1-3 in s
 
 On the OpenXenium, a genuine Xenium and the Aladdin:
 
-1. Turn the network on. Start OMOS with and without a hard disk, and with the cable out: the list is as quick as before and everything else works.
+1. Turn the web server on. Start OMOS with and without a hard disk, and with the cable out: the list is as quick as before and everything else works.
 2. Send a GPL image from a browser. Check the plan in the page, answer NO, send it again, answer YES. VERIFY it and boot it.
 3. Pull the cable halfway through an upload: nothing was written, and the next upload works.
 4. Turn the console off during a network-started write: OMOS starts, the bank is marked unfinished, the others verify.
@@ -194,15 +191,14 @@ Times to note: from power-on to the address shown, and the upload of 1 MiB.
 An upload takes up to 1 MiB, plus what a bank change already uses, and each connection has a 64 KB window. Free memory has not been measured
 yet: phase C logs it with the network running and an upload waiting, on a 64 MB console.
 
-## 11. Open questions
+## 11. The owner's answers (2026-12-26)
 
-1. **`-Oz`** for OMOS's own code? *Recommended: yes.*
-2. **One manager for both chips,** with everything in it, and a build that stops below 32 KB free? *Recommended: yes.*
-3. **Settings version 2 only when a network setting is changed,** so that going back to 0.1.x normally works? *Recommended: yes.*
-4. **Leave the hard disk's network settings read-only** in 0.2? *Recommended: yes.*
-5. **Downloading a bank** as a backup, with the code? It sends a BIOS over the local network unencrypted. *Recommended: yes, user banks only;
-   never the boot bank, the manager, the settings or the console's own flash.*
-6. **The access code,** typed once in each browser? Without it anyone on the network could erase banks. *Recommended: yes.*
-7. **Set the clock each time the network starts,** which is now each start of OMOS with the network on? *Recommended: yes.*
-8. **BACK for the restart and power menu?** *Recommended: yes.*
-9. **Boot a bank or restart the console from the browser** too, with the code? *Recommended: yes; it is what the console can do.*
+| Question | Answer |
+|---|---|
+| An access code | not required |
+| Boot a bank or restart from the browser | not required: left out |
+| Download a bank | not required: left out |
+| When the network runs and the clock is set | the network always, the clock at each start; only the web server can be turned on and off |
+| The hard disk's network settings | read, never written |
+| `-Oz`, one manager for both chips, at least 32 KiB free | yes |
+| Restart and power menu on BACK | yes |

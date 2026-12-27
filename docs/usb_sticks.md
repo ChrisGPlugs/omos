@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 OMOS contributors -->
 # PC-formatted USB sticks (0.2 design)
 
-**Status: proposed 2026-12-26, nothing built. The open questions are in section 7.** Networking has its own design: [`network.md`](network.md).
+**Status: approved by the owner 2026-12-26 (decision 75). Being built.** Networking has its own design: [`network.md`](network.md).
 
 The aim: put a BIOS file on an ordinary stick on a PC, plug it into the console and pick it in ADD A BIOS. Today a stick must hold the Xbox's
 own FATX format.
@@ -63,13 +63,13 @@ file browser (src/files)             places, folders, files: as now
   against the volume, sums without overflow. A partition that ends past the stick is not opened.
 - **Chains end.** A folder or file never follows more clusters than the volume has, so a loop is found and reported as damage.
 - **Folders:** at most 4,096 entries and 1 MiB are read; a longer one is shown cut, and says so.
-- **Checksums:** exFAT's boot region and each file's entry set must match. A FAT long name whose checksum does not match its file is ignored and the
+- **Checksums:** a GPT's two copies each have theirs; the second is used when the first is damaged. exFAT's boot region and each file's entry set must match. A FAT long name whose checksum does not match its file is ignored and the
   short name shown.
 - **A file is read whole into memory, by its size.** A chain that ends early is an error, never a shorter file. A bank image is then checked as now:
   its size, then the plan, then the flash is read back and compared with memory.
 - **Names:** letters outside the console's font are shown as `?`. A file is opened by its entry, not by its name, so it still opens.
-- **exFAT:** files with and without a cluster chain; the "valid length" is respected, so bytes never written read as zero. A dirty flag is
-  noted in the log and does not stop reading, as nothing is written.
+- **exFAT:** files with and without a cluster chain; the "valid length" is respected, so bytes never written read as zero. A dirty flag
+  does not stop reading, as nothing is written.
 - **Pulled out while reading:** an error, and the browser goes back to its list. A stick that comes back is a new one.
 
 ## 4. Speed
@@ -108,9 +108,6 @@ still read as before.
 
 Some sticks may never be listed, as the console's USB driver takes only certain ones. That is found out here, not in xemu.
 
-## 7. Open questions
+## 7. The owner's answers (2026-12-26)
 
-1. **FAT16 as well?** It adds under 400 bytes beside FAT32 and exFAT, and small old sticks use it. *Recommended: yes.*
-2. **PC sticks in the flash tool too?** It uses the same file code, so it comes with it. *Recommended: yes, with its own test.*
-3. **Install mtools on this PC** for the FAT tests? It needs `sudo apt install mtools`, which the owner runs. Without it the tests' own writer makes
-   the FAT images' files too. *Recommended: yes.*
+All three formats; in the flash tool too; mtools on the test PC for the FAT images.

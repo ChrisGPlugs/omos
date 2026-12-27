@@ -696,3 +696,13 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
     - **Size:** the packed manager goes from 416,550 to 352,209 bytes (-64,341), as XODK's picture loader, which nothing else used, goes
       too. 172,079 bytes of the Xenium's manager bank are free, and 163,887 of the Aladdin's.
     - **Checked in xemu** at 640 x 480 and 1280 x 720 beside the old logo. Still to come: a look on a console.
+
+## 0.2, phase C: what the owner approved (2026-12-26)
+
+75. **Networking and PC-formatted sticks as designed in [`network.md`](network.md) and [`usb_sticks.md`](usb_sticks.md), with the owner's changes.**
+    - The network starts with OMOS every time and sets the clock. Only the web server can be turned on and off; it is off by default.
+    - A browser writes, replaces, erases and renames banks and sets auto-boot without a press on the console and without an access code. This
+      replaces the brief's rule that the console confirms. The boot bank, the manager, the EEPROM and a settings reset stay out of its reach.
+    - No booting, restarting or bank download from the browser.
+    - FAT16, FAT32 and exFAT, read only, in the manager and the flash tool.
+    - OMOS's own code is built with `-Oz`. The build stops when less than 32 KiB of a manager bank is free.
