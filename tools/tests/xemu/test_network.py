@@ -16,6 +16,8 @@ Cases:
   origin      PROTECTED: a request that changes something without OMOS's header, or under another host name, is refused; the flash is unchanged
   replace     an image sent for a used bank: its plan first, nothing written before the yes; then the bank is the image, and the settings have its
               name and hash
+  send_1m     a 1 MiB image sent to a Xenium with two used banks: the plan names both images that are lost; the bank is the image. The memory
+              the console has left while it holds the image is read from the kernel's own count
   refuse      PROTECTED: a wrong size, a wrong SHA-256, an empty image, a yes to another plan's number and a yes after a cancel: refused, the
               flash unchanged
   cut         PROTECTED: the connection cut in the middle of an upload: the flash unchanged, and the next upload works
@@ -280,6 +282,38 @@ def replace(browser, go, info):
     return judge
 
 
+def free_pages(chip):
+    """The kernel's count of free 4 KiB pages, in physical memory (its linker map)."""
+    return H.map_address(os.path.join(H.QUIET_FLASHBOOT_DIR[chip], "oxoskrnl.map"), "?AvailablePages@memory@xk@@3KA") & 0x0FFFFFFF
+
+
+def send_1m(ctx, profile, where):
+    count = f"{free_pages(H.chip_of(profile)):#x}:4"
+
+    @console(["file:listed@200", f"mem:free_before:{count}", "file:held@200", f"mem:free_held:{count}", "shot:held", "file:next@300", "shot:list"])
+    def talk(browser, go, info):
+        state = browser.ready()
+        go("listed")
+        time.sleep(2)
+        data = bytes(H.pattern(0x100000, 9))
+        plan = browser.post(f"/api/upload?name=One%20megabyte&sha256={hashlib.sha256(data).hexdigest()}", data)
+        need(plan["ready"] and all(f'"{NAMES[slot]}" (SLOT {slot})' in plan["lines"][0] for slot in (3, 4)), f"the plan does not name both lost images: {plan}")
+        go("held")
+        time.sleep(3)
+        browser.post(f"/api/apply?plan={plan['plan']}", expect=202)
+        after = browser.result(state["result"]["id"])
+        go("next")
+
+        def judge(run, before):
+            need(run.flash[:0x100000] == data, "the 1 MiB bank is not the image that was sent")
+            need(H.inside(H.changed_ranges(before, run.flash), [(0, 0x100000), settings_area(before)]), "the flash changed outside the banks and the settings")
+            left = [struct.unpack("<I", open(os.path.join(info["where"], f"{name}.bin"), "rb").read(4))[0] * 4 for name in ("free_before", "free_held")]
+            need(left[1] >= 8 * 1024, f"only {left[1]} KiB of memory left while the image was held")
+            return f"{after['result']['title']}; the bank is the image; free memory {left[0]} KiB before, {left[1]} KiB with the image held"
+        return judge
+    return talk(ctx, profile, where)
+
+
 @console([])
 def refuse(browser, go, info):
     browser.ready()
@@ -478,6 +512,7 @@ CASES = [
     H.Case("page", page, standard=XEMU, full=XEMU + A),
     H.Case("origin", origin, standard=XEMU, full=XEMU + A),
     H.Case("replace", replace, standard=XEMU + A, full=H.ALL),
+    H.Case("send_1m", send_1m, standard=XEMU, full=X),
     H.Case("refuse", refuse, standard=XEMU, full=XEMU + A),
     H.Case("cut", cut, standard=XEMU, full=XEMU + A),
     H.Case("settings", settings, standard=XEMU + A, full=H.ALL),

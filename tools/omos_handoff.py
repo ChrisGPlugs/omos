@@ -40,7 +40,7 @@ LOG_HEAD = """<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Flash builds
 
 Every image handed over for flashing, newest last (`tools/omos_handoff.py` adds the rows). The manager shows the
-version in its bottom-right corner.
+version at the top right (until 0.1.4: in the bottom-right corner).
 
 | Version | Built | Xenium image SHA-256 | Aladdin 1 MB image SHA-256 | omos | OXOS | Notes |
 |---|---|---|---|---|---|---|

@@ -270,7 +270,7 @@ The packer writes `OUT.sha256` next to each image, and fails when the boot bank 
 ## Flash build numbers
 
 Every image meant for flashing has a number, in its file name (`omos_xenium_2mb_v0.0.4.bin`, `omos_aladdin_1mb_v0.0.4.bin`)
-and in the manager's bottom-right corner (`OMOS 0.0.4`). The number lives in `VERSION`. `python3 -I tools/omos_handoff.py --bump`
+and at the manager's top right, above the tabs (`OMOS 0.0.4`). The number lives in `VERSION`. `python3 -I tools/omos_handoff.py --bump`
 moves it on, builds both chips' images into `out/flash/` and logs them in [docs/flash_builds.md](docs/flash_builds.md) with
 their SHA-256s and commits. A number is never built twice. Development builds count up from 0.0.1; the first beta is 0.1.0
 (`--set 0.1.0`).

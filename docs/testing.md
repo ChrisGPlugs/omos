@@ -282,6 +282,7 @@ Where each behaviour is tested. Decision 59 lists where each test of the old lay
 | Power cuts during saves | test_settings, test_settings_backup | test_power_cut |
 | Power cuts while a bank is written or erased | test_bank_change | test_bank_power_cut write_auto |
 | The network: the web server, the page's requests, the clock | test_network (SNTP, HTTP, other sites) | test_network |
+| A 1 MiB image sent from a browser, and the memory left while it is held | | test_network send_1m |
 | The network's settings, restart and power off | test_network (record version 2) | test_manager net_menu, restart, power_cycle, power_off |
 | Bank sizes: where an image goes, moves, removals, the question's text | test_bankplan | test_bank_sizes |
 | Power cuts in a move, a join and a split | test_bankplan | test_bank_power_cut move, layout_join, layout_split |

@@ -731,3 +731,8 @@ Decisions taken while working unattended, with the reason for each. Earlier mile
 79. **exFAT hard disks are tested** (2026-12-27). The OXOS kernel shows the folders of an exFAT hard disk as the usual drives and both reads and
     writes them, so OMOS has no code for it. Tests: `test_media` write_exfat_hdd and `test_eeprom_backup` to_exfat, on a disk built for each run by
     OXOS's own tools, checked afterwards by its checker and by `fsck.exfat`.
+
+80. **The build number is at the top right, above the tabs** (2026-12-27). BACK POWER made the hints on the BANKS tab reach the corner where the number
+    was, and it could not be read. No suite reads the screen's text; it was seen in a screenshot of the finished 0.2.0 files. Those files had
+    not been handed over or committed, so they were withdrawn and 0.2.0 is built again from the fixed code. `test_network` send_1m was added
+    at the same time: until then only 256 KiB images had been sent from a browser.

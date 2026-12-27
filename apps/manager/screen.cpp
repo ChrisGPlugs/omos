@@ -678,10 +678,15 @@ ui::ButtonGlyph Glyph(Button button)
     return ui::GamepadGlyph(button);
 }
 
-void DrawHints(const View &view)
+// The build's number, beside the logo: the hints along the bottom need their whole row.
+void DrawVersion()
 {
     std::string version = std::string("OMOS ") + VERSION;
-    ui::DrawText(ScreenArea().w - MARGIN - ui::MeasureText(version), HINTS_Y + 5, version, ui::FadeColour(GREEN, 0.6f));
+    ui::DrawText(ScreenArea().w - MARGIN - ui::MeasureText(version), TOP - 14, version, ui::FadeColour(GREEN, 0.6f));
+}
+
+void DrawHints(const View &view)
+{
     std::vector<ui::Hint> hints;
     switch (view.mode) {
     case Mode::LIST:
@@ -796,6 +801,7 @@ void Draw(const View &view)
     pad_log::Frame();
     ui::BeginFrame();
     logo::Draw((ScreenArea().w - LOGO_WIDTH) / 2, 2, view.mode == Mode::WORKING);
+    DrawVersion();
     DrawInfo(view);
     DrawTabs(view);
     DrawOverlay(view);

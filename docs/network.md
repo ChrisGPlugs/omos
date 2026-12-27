@@ -191,8 +191,9 @@ Times to note: from power-on to the address shown, and the upload of 1 MiB.
 
 ## 10. Memory
 
-An upload takes up to 1 MiB, plus what a bank change already uses, and each connection has a 64 KB window. Free memory has not been measured
-yet: phase C logs it with the network running and an upload waiting, on a 64 MB console.
+An upload takes up to 1 MiB, plus what a bank change already uses, and each connection has a 64 KB window. Measured in
+xemu with 64 MB (`test_network` send_1m, from the kernel's count of free pages): 54.2 MB free with the network running, 53.3 MB with a 1 MiB
+image held. The test fails below 8 MB. A console's own figure has not been measured.
 
 ## 11. The owner's answers (2026-12-26)
 
